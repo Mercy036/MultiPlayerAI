@@ -1,6 +1,11 @@
-langgraph>=1.2.0
-langchain-core>=1.6.0
-anthropic>=0.40.0
-python-dotenv>=1.0.0
-streamlit>=1.38.0
-pytest>=8.0.0
+fastapi
+uvicorn
+langgraph
+langchain-core
+langchain-google-genai
+langchain-groq
+sqlalchemy
+asyncpg
+pgvector
+pydantic
+sentence-transformers
