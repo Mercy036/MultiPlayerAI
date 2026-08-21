@@ -6,13 +6,9 @@ from sentence_transformers import SentenceTransformer
 from .models import UserMemoryModel
 from .schemas import MemoryFragmentCreate, MemoryFragment
 
-# Initialize local embedding model. 
+# Initialize local embedding model lazily. 
 # BAAI/bge-small-en-v1.5 is extremely lightweight, fast, and high-performing on MTEB.
-try:
-    embedder = SentenceTransformer("BAAI/bge-small-en-v1.5")
-except Exception as e:
-    print(f"Warning: Could not load embedding model initially. {e}")
-    embedder = None
+embedder = None
 
 class VectorMemoryService:
     def __init__(self):
@@ -21,8 +17,12 @@ class VectorMemoryService:
     def get_embedding(self, text: str) -> List[float]:
         """Generate vector embedding for a given text."""
         if not self.embedder:
-            # Fallback mock embedding if model failed to load in constrained environment
-            return [0.0] * 384
+            try:
+                self.embedder = SentenceTransformer("BAAI/bge-small-en-v1.5")
+            except Exception as e:
+                print(f"Warning: Could not load embedding model. {e}")
+                # Fallback mock embedding if model failed to load in constrained environment
+                return [0.0] * 384
         return self.embedder.encode(text).tolist()
 
     async def write_user_memory(self, session: AsyncSession, fragment_data: MemoryFragmentCreate):
