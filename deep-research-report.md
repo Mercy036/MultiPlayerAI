@@ -1,0 +1,46 @@
+# Phase-wise Development Plan for AntigrCgravity-Based IRCTC Incident Agent
+
+To build the IRCTC incident management agent using Antigravity and the collaborative memory architecture from the research paper, we propose the following phased plan. Each phase has clear tasks and completion criteria, ensuring a robust, professional backend design. Citations from the Collaborative Memory framework guide the design of memory and access controls.
+
+## Phase 1: Requirements Analysis & Design
+
+- **Use-case analysis:** Identify IRCTC-specific needs (e.g. roles like passengers, support staff; tasks like incident reporting, ticket queries). Determine data sources/APIs (train schedules, ticket database, incident logs) and expected agent interactions. Understand multi-user scenarios where knowledge must be shared under permissions.
+- **Research review:** Study the collaborative memory paper to extract key architectural requirements. Note that *“complex tasks are increasingly delegated to ensembles of specialized LLM-based agents”*, and that the framework uses a **two-tier memory** (private vs. shared) with strong provenance tracking. Recognize the need for dynamic, user–agent–resource access controls (modeled as bipartite graphs) and read/write policies.
+- **Requirement specification:** Document functional requirements (e.g. query handling, incident updates, multi-user data access) and non-functional requirements (security, no hallucination, extensibility). Outline the Antigravity-based tech stack (Python, Antigravity SDK, REST framework).  
+- **Completion criteria:** A detailed requirement spec and design document, mapping IRCTC use-case to the research framework, with identified user roles, data flows, and memory model. All team members agree on scope and architecture.
+
+## Phase 2: Architecture & Environment Setup
+
+- **Antigravity agent framework setup:** Initialize an Antigravity project in Python. Define the main Agent (LLM) with appropriate persona. Configure environment (VM/containers, Python dependencies, API keys). Organize a professional code structure (e.g. src/, tests/, README, and version control) with clear modules for memory, skills, and API layers.
+- **Memory model design:** Implement the collaborative memory system according to the paper: set up a storage layer with two **memory tiers** – *private fragments* per user and *shared fragments* for cross-user knowledge. Each memory entry should record provenance (originating agent, data resource, timestamps) to support audits and policy checks. Design data schemas or classes for these elements.
+- **Permissions graph and policies:** Model dynamic access controls as a graph linking users, agents, and resources, per the research framework. Plan granular **read policies** (filter memory views based on current user-agent permissions) and **write policies** (determine whether new information is retained or shared). Draft pseudo-code or interfaces for enforcing these policies.
+- **Agent skills and tools:** Define Antigravity *Skills* and custom tools. For example, create a **MemoryQuerySkill** (retrieves relevant memory fragments given a user query), an **IncidentReportSkill** (logs or updates incident data), and integration tools (e.g. REST client for IRCTC APIs). The Antigravity SDK allows extending agent capabilities via custom Python functions and agent skills, which will be used here.
+- **Completion criteria:** The architecture diagram and code scaffold are in place. Memory storage and graph schemas are defined (even if using in-memory or stub DB initially). Antigravity agent skeleton runs (e.g. a dummy loop). Key skills/interfaces are stubbed out. Code guidelines (linting, style) are established to ensure a “human-written” look.
+
+## Phase 3: Core Agent and Memory Implementation
+
+- **Memory functionality:** Code the memory manager to store, retrieve, and delete memory fragments. Ensure private vs. shared separation and attach metadata (user, agent, timestamps) to each fragment. Implement **provenance tracking** so that every piece of knowledge can be traced back as described in the paper.
+- **Policy enforcement:** Implement the **read policies** that filter memory by current context (user and agent roles) and **write policies** that decide how new information is incorporated. For example, when an agent writes a new memory fragment, determine whether it goes to private memory or is shared, applying context-aware transformations as needed. 
+- **Agent reasoning and skills:** Develop the agent’s reasoning flow: on each user query, the agent uses skills to gather data (from memory or IRCTC APIs), constructs a response with the LLM, and updates memory. Write the Antigravity skills so the agent can call them (e.g. using `agent.run_tool()` for memory search). Ensure the agent reasoning is multi-step and uses tools appropriately (Antigravity enables multi-step reasoning with external tools).
+- **Non-hallucination measures:** Because LLMs can hallucinate, integrate verification steps. For instance, require the agent to cite memory fragments or official data when answering. If an answer is uncertain, have a fallback skill to ask for clarification or check facts. This follows the paper’s warning that *“the probabilistic nature of these models can lead to occasional hallucinations or policy breaches”*, so the agent should use memory and rules to stay grounded.
+- **Testing:** Write unit tests for each component (memory read/write, policy checks, skill functions). Test basic conversation flows with the agent to ensure it respects memory constraints and produces correct answers.
+- **Completion criteria:** Core functionalities are implemented and tested. The agent can answer a sample IRCTC incident query using the collaborative memory (with correct permissions). All unit tests pass, and the system architecture (memory + agent logic) matches the research design.
+
+## Phase 4: API Development & Integration
+
+- **Endpoint design:** Expose the agent’s capabilities via RESTful APIs for frontend consumption. For example, endpoints like `POST /query` (user asks a question), `GET /memory` (retrieve user’s visible memory items), `POST /incident` (log or update an incident), etc. Use a modern web framework (e.g. FastAPI or Flask) to implement these. Define clear request/response schemas.
+- **Orchestration logic:** Within each endpoint, route the request to the Antigravity agent or skill. For instance, the `/query` endpoint might send the user’s question (and user ID) into the agent’s context and return the agent’s final answer. The `/incident` endpoint might directly invoke a skill to add data to memory.
+- **Documentation for front-end:** Write API documentation (OpenAPI/Swagger) so front-end developers know how to call these endpoints. Include example calls and expected payloads. Ensure version control and hostable service (e.g. on a test server or local host).
+- **Completion criteria:** All planned endpoints are implemented and can handle sample requests. Integration tests simulate a front-end sending queries/incidents and confirm that the backend processes them correctly. The API documentation is complete.
+
+## Phase 5: Validation, Safety, and Deployment Preparation
+
+- **Integration testing:** Test end-to-end scenarios with multiple users and dynamic policies. For example, simulate two user sessions where one shares information that the other should see (per policy), and verify correct behavior. Check that users cannot access disallowed memory (privacy compliance).
+- **Edge-case handling:** Rigorously test how the agent handles ambiguous or out-of-scope queries. Add exception handling and safe-fallback responses. Because *“LLMs can hallucinate”*, verify answers against memory or mark them uncertain. Possibly include a final human review step in workflows.
+- **Performance tuning:** Monitor API latency and memory lookup efficiency. Optimize any slow components (e.g. database indexing or caching). Ensure scalability considerations (though prototype level).
+- **Code quality and docs:** Perform a code review focusing on professionalism (clear variable names, docstrings, modular design). Remove any AI-specific artifacts (e.g. dummy prompts). Finalize developer documentation (README, design docs) explaining architecture, how to run the backend, and how to extend it. 
+- **Phase completion:** All tests (unit, integration, policy compliance) are green. Key performance targets met. The backend is documented and ready for UI integration. The system architecture adheres to the collaborative memory framework with secure, context-aware sharing and has guardrails to minimize hallucinations.
+
+Overall, this phased approach—grounded in the cited research and Antigravity best practices—ensures a professional, modular backend. Each phase ends with verifiable deliverables and testing criteria, aligning with the project’s goals and preventing errors or hallucinations as emphasized in the literature. 
+
+**Sources:** The plan is based on the Collaborative Memory framework from the cited research and Google Antigravity documentation on agent architecture and skills.
