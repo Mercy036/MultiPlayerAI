@@ -1,67 +1,112 @@
+from typing import Dict, Any, List
 from langgraph.graph import StateGraph, START, END
-from typing import Literal
+from core.state import GraphState
+from core.agents import primary_llm, fallback_llm, AGENT_PROMPTS
+from langchain_core.messages import SystemMessage, HumanMessage
 
-from .state import GraphState
-from .agents import (
-    coordinator_node,
-    loco_agent_node,
-    control_agent_node,
-    maintenance_agent_node,
-    decision_agent_node,
-    combinator_node
-)
-from .memory import fragmentor_node
+# Dummy RBAC definition (User-to-Agent Graph G_UA)
+G_UA_MAP = {
+    "Loco Pilot": ["loco_agent"],
+    "Train Manager": ["loco_agent"],
+    "Section Controller": ["control_agent"],
+    "Station Master": ["control_agent"],
+    "C&W TXR": ["maintenance_agent"],
+    "Strategy Director": ["loco_agent", "control_agent", "maintenance_agent", "decision_agent"]
+}
 
-def route_to_agents(state: GraphState) -> list[str]:
-    """
-    Conditional routing function. Reads `selected_agents` from the state
-    and returns a list of node names to route to.
-    """
-    selected = state.get("selected_agents", [])
-    if not selected:
-        return ["combinator"] # Fallback if no agents selected
-    return selected
+# 1. Read Policy Node
+async def read_policy_node(state: GraphState) -> GraphState:
+    """Mock implementation: Fetches memories from Vector DB."""
+    # In a real run, this calls memory_service.read_user_memory
+    state["retrieved_context"] = [{"content": "Mock memory context"}]
+    return state
 
-def build_graph() -> StateGraph:
-    """Constructs the bipartite LangGraph pipeline."""
-    workflow = StateGraph(GraphState)
+# 2. Coordinator Node
+async def coordinator_node(state: GraphState) -> GraphState:
+    """Evaluates query and selects appropriate agents from authorized list."""
+    role = state.get("user_role")
+    authorized_agents = G_UA_MAP.get(role, [])
+    state["authorized_agents"] = authorized_agents
     
-    # Add Nodes
-    workflow.add_node("coordinator", coordinator_node)
-    workflow.add_node("loco_agent", loco_agent_node)
-    workflow.add_node("control_agent", control_agent_node)
-    workflow.add_node("maintenance_agent", maintenance_agent_node)
-    workflow.add_node("decision_agent", decision_agent_node)
-    workflow.add_node("combinator", combinator_node)
-    workflow.add_node("fragmentor", fragmentor_node)
+    # Normally LLM decides which of the authorized agents to call. 
+    # For now, we statically select all authorized agents for simplicity in Phase 2
+    state["selected_agents"] = authorized_agents
+    return state
+
+# 3. Dynamic Routing Function
+def route_to_agents(state: GraphState) -> List[str]:
+    """Returns the list of agent node names to route to in parallel."""
+    return state.get("selected_agents", [])
+
+# 4. Agent Nodes Definition
+def create_agent_node(agent_id: str):
+    async def agent_node(state: GraphState) -> GraphState:
+        # Simple LLM call if LLM is loaded, else mock
+        prompt = AGENT_PROMPTS.get(agent_id, "You are a helpful assistant.")
+        if primary_llm:
+            messages = [
+                SystemMessage(content=prompt),
+                HumanMessage(content=state["user_input"])
+            ]
+            response = await primary_llm.ainvoke(messages)
+            content = response.content
+        else:
+            content = f"[{agent_id}] Simulated response for: {state['user_input']}"
+            
+        # ONLY return the delta to prevent InvalidUpdateError during parallel execution
+        return {"agent_responses": {agent_id: content}}
+    return agent_node
+
+# 5. Combinator Node
+async def combinator_node(state: GraphState) -> GraphState:
+    """Synthesizes responses from all invoked agents."""
+    responses = state.get("agent_responses", {})
+    if not responses:
+        state["final_response"] = "No agents were able to process the request."
+        return state
+        
+    combined_text = "\n".join([f"{k}: {v}" for k, v in responses.items()])
     
-    # Add Edges
-    workflow.add_edge(START, "coordinator")
-    
-    # Conditional branching from Coordinator to Agents
-    workflow.add_conditional_edges(
-        "coordinator",
-        route_to_agents,
-        {
-            "loco_agent": "loco_agent",
-            "control_agent": "control_agent",
-            "maintenance_agent": "maintenance_agent",
-            "decision_agent": "decision_agent",
-            "combinator": "combinator"
-        }
-    )
-    
-    # All agent nodes funnel into the combinator
-    workflow.add_edge("loco_agent", "combinator")
-    workflow.add_edge("control_agent", "combinator")
-    workflow.add_edge("maintenance_agent", "combinator")
-    workflow.add_edge("decision_agent", "combinator")
-    
-    # Combinator -> Fragmentor -> END
-    workflow.add_edge("combinator", "fragmentor")
-    workflow.add_edge("fragmentor", END)
-    
-    return workflow.compile()
+    if primary_llm:
+        messages = [
+            SystemMessage(content="You are a Combinator. Synthesize the following agent outputs into a single coherent response."),
+            HumanMessage(content=combined_text)
+        ]
+        res = await primary_llm.ainvoke(messages)
+        state["final_response"] = res.content
+    else:
+        state["final_response"] = f"Combined Response:\n{combined_text}"
+        
+    return state
+
+# 6. Fragmentor Node (Write Policy)
+async def fragmentor_node(state: GraphState) -> GraphState:
+    """Creates a memory fragment and writes it to DB."""
+    # In a real run, this calls memory_service.write_user_memory
+    return state
+
+# Build the Graph
+workflow = StateGraph(GraphState)
+
+workflow.add_node("read_policy", read_policy_node)
+workflow.add_node("coordinator", coordinator_node)
+workflow.add_node("combinator", combinator_node)
+workflow.add_node("fragmentor", fragmentor_node)
+
+# Add Agent Nodes
+for agent in ["loco_agent", "control_agent", "maintenance_agent", "decision_agent"]:
+    workflow.add_node(agent, create_agent_node(agent))
+    workflow.add_edge(agent, "combinator")
+
+# Define edges
+workflow.add_edge(START, "read_policy")
+workflow.add_edge("read_policy", "coordinator")
+
+# Add conditional edges from coordinator to agents
+workflow.add_conditional_edges("coordinator", route_to_agents)
+
+workflow.add_edge("combinator", "fragmentor")
+workflow.add_edge("fragmentor", END)
 
 # Compile the graph
-incident_response_graph = build_graph()
+app = workflow.compile()
