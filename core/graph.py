@@ -1,7 +1,7 @@
 from typing import Dict, Any, List
 from langgraph.graph import StateGraph, START, END
 from core.state import GraphState
-from core.agents import primary_llm, fallback_llm, AGENT_PROMPTS
+from core.agents import primary_llm, fallback_llm, get_agent_executor
 from langchain_core.messages import SystemMessage, HumanMessage
 
 # Dummy RBAC definition (User-to-Agent Graph G_UA)
@@ -40,18 +40,21 @@ def route_to_agents(state: GraphState) -> List[str]:
 
 # 4. Agent Nodes Definition
 def create_agent_node(agent_id: str):
-    async def agent_node(state: GraphState) -> GraphState:
-        # Simple LLM call if LLM is loaded, else mock
-        prompt = AGENT_PROMPTS.get(agent_id, "You are a helpful assistant.")
-        if primary_llm:
-            messages = [
-                SystemMessage(content=prompt),
-                HumanMessage(content=state["user_input"])
-            ]
-            response = await primary_llm.ainvoke(messages)
-            content = response.content
+    async def agent_node(state: GraphState):
+        executor = get_agent_executor(agent_id)
+        
+        if executor:
+            # Run the LangGraph ReAct agent (which handles tool calling)
+            response = await executor.ainvoke({"messages": [("user", state["user_input"])]})
+            
+            # The output is the content of the last AI message
+            if "messages" in response and len(response["messages"]) > 0:
+                content = response["messages"][-1].content
+            else:
+                content = ""
         else:
-            content = f"[{agent_id}] Simulated response for: {state['user_input']}"
+            # Fallback for deterministic testing without API keys
+            content = f"[{agent_id}] Simulated response for: {state['user_input']} using permitted tools."
             
         # ONLY return the delta to prevent InvalidUpdateError during parallel execution
         return {"agent_responses": {agent_id: content}}
