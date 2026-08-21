@@ -1,37 +1,30 @@
-from typing import Annotated, List, Dict, Any, Sequence
-from typing_extensions import TypedDict
-from langchain_core.messages import BaseMessage
-import operator
+from typing import TypedDict, List, Dict, Any, Optional, Annotated
 
-class MemoryFragment(TypedDict):
-    fragment_id: str
-    invoking_user: str
-    agents_invoked: List[str]
-    resources_used: List[str]
-    summary_keywords: List[str]
-    content: str
-    timestamp: str
-    is_public: bool
+def merge_dicts(a: Dict[str, str], b: Dict[str, str]) -> Dict[str, str]:
+    if not a:
+        a = {}
+    if not b:
+        b = {}
+    res = a.copy()
+    res.update(b)
+    return res
 
 class GraphState(TypedDict):
+    """
+    Maintains the state of the graph traversal for a single incident query.
+    """
+    # Request Info
     user_id: str
     user_role: str
-    prompt: str
+    user_input: str
     
-    # Context loaded from memory before agents run
-    memory_context: List[MemoryFragment]
+    # Memory Context
+    retrieved_context: List[Dict[str, Any]]
     
-    # Coordinator determines which agents to invoke
+    # Execution State
+    authorized_agents: List[str]
     selected_agents: List[str]
+    agent_responses: Annotated[Dict[str, str], merge_dicts]
     
-    # LangGraph message state (for conversations/agent outputs)
-    messages: Annotated[Sequence[BaseMessage], operator.add]
-    
-    # Aggregated outputs from all invoked agents
-    agent_responses: Dict[str, str]
-    
-    # Final combined response
-    final_response: str
-    
-    # Resources used during this execution
-    resources_used: List[str]
+    # Final Output
+    final_response: Optional[str]
