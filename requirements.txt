@@ -9,3 +9,5 @@ asyncpg
 pgvector
 pydantic
 sentence-transformers
+fastapi
+uvicorn
