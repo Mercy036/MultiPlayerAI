@@ -1,25 +1,32 @@
-import os
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_groq import ChatGroq
+from core.config import settings
+from langchain.chat_models import init_chat_model
 
-# Central LLM Initialization
+# Central LLM Initialization utilizing LangChain's dynamic factory
 def get_primary_llm():
-    """Returns Gemini as the primary high-level reasoning model."""
+    """Returns the primary reasoning model dynamically loaded from config."""
+    if not settings.google_api_key and settings.primary_model_provider == "google_genai":
+        return None
+        
     try:
-        return ChatGoogleGenerativeAI(
-            model="gemini-1.5-pro",
-            temperature=0.0
+        return init_chat_model(
+            model=settings.primary_model_name,
+            model_provider=settings.primary_model_provider,
+            temperature=settings.primary_model_temperature
         )
     except Exception as e:
         print(f"Warning: Primary LLM initialization failed. {e}")
         return None
 
 def get_fallback_llm():
-    """Returns Groq as a fallback high-speed model."""
+    """Returns the fallback high-speed model dynamically loaded from config."""
+    if not settings.groq_api_key and settings.fallback_model_provider == "groq":
+        return None
+        
     try:
-        return ChatGroq(
-            model_name="llama3-70b-8192", 
-            temperature=0.0
+        return init_chat_model(
+            model=settings.fallback_model_name,
+            model_provider=settings.fallback_model_provider,
+            temperature=settings.fallback_model_temperature
         )
     except Exception as e:
         print(f"Warning: Fallback LLM initialization failed. {e}")
