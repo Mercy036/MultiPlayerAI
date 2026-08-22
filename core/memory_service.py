@@ -21,9 +21,9 @@ class VectorMemoryService:
         """Generate vector embedding for a given text using Google GenAI."""
         client = self.get_client()
         try:
-            # text-embedding-004 returns 768 dimensions
+            # gemini-embedding-2 returns 768 dimensions
             response = client.models.embed_content(
-                model="text-embedding-004",
+                model="gemini-embedding-2",
                 contents=text,
             )
             return response.embeddings[0].values

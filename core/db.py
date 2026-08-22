@@ -1,5 +1,6 @@
 import os
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+from sqlalchemy import text
 from .models import Base, UserAgentGrant
 
 # Using asyncpg for asynchronous database operations
@@ -12,7 +13,7 @@ async def init_db():
     """Initializes the database, creating all tables and ensuring pgvector extension exists."""
     async with engine.begin() as conn:
         # Create pgvector extension if it doesn't exist
-        await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         # Create all tables
         await conn.run_sync(Base.metadata.create_all)
 

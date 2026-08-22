@@ -3,30 +3,19 @@ from core.schemas import MemoryFragmentCreate, MemoryTier
 from core.config import settings
 from core.memory_service import memory_service
 from core.db import AsyncSessionLocal
+from core.prompt_registry import prompt_registry
 from google import genai
 import asyncio
-
-PRIVATE_WRITE_PROMPT = (
-    "Extract key concepts from this interaction that would be useful for this specific user. "
-    "Create a standalone memory capturing the core information as a concise key-value pair."
-)
-
-SHARED_WRITE_PROMPT = (
-    "Extract generally applicable knowledge from this interaction that would benefit any "
-    "authorized user. Remove user-specific detail. Create a standalone, shareable memory as a "
-    "concise key-value pair."
-)
+import logging
 
 async def _extract_fragment(client, prompt: str, interaction: str) -> str:
-    """Helper to call LLM for memory transformation."""
+    """Helper to call LLM for memory transformation using native async client."""
     full_prompt = f"{prompt}\n\nInteraction:\n{interaction}"
-    def _call():
-        res = client.models.generate_content(
-            model=settings.primary_model_name,
-            contents=full_prompt
-        )
-        return res.text
-    return await asyncio.to_thread(_call)
+    res = await client.aio.models.generate_content(
+        model=settings.primary_model_name,
+        contents=full_prompt
+    )
+    return res.text
 
 async def process_and_store_memory(state: Dict[str, Any]):
     """
@@ -45,11 +34,14 @@ async def process_and_store_memory(state: Dict[str, Any]):
     interaction = f"User Query: {user_input}\nFinal Response: {final_response}"
     client = genai.Client(api_key=settings.google_api_key)
     
+    private_prompt = prompt_registry.get_prompt("PRIVATE_WRITE_PROMPT")
+    shared_prompt = prompt_registry.get_prompt("SHARED_WRITE_PROMPT")
+    
     try:
         # Run private and shared extractions concurrently
         private_content, shared_content = await asyncio.gather(
-            _extract_fragment(client, PRIVATE_WRITE_PROMPT, interaction),
-            _extract_fragment(client, SHARED_WRITE_PROMPT, interaction)
+            _extract_fragment(client, private_prompt, interaction),
+            _extract_fragment(client, shared_prompt, interaction)
         )
         
         async with AsyncSessionLocal() as session:
@@ -72,4 +64,4 @@ async def process_and_store_memory(state: Dict[str, Any]):
             ))
             
     except Exception as e:
-        print(f"Warning: Memory fragment extraction failed. {e}")
+        logging.error(f"Memory fragment extraction failed: {e}")
