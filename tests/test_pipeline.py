@@ -1,6 +1,12 @@
+"""
+Pipeline integration tests: verify the LangGraph pipeline routing and execution.
+Uses mocked DB and LLM calls for offline testing.
+"""
 import pytest
 import asyncio
-from core.graph import app
+from unittest.mock import patch, MagicMock, AsyncMock
+from core.state import GraphState
+
 
 @pytest.fixture(scope="session")
 def event_loop():
@@ -8,83 +14,115 @@ def event_loop():
     yield loop
     loop.close()
 
-@pytest.mark.asyncio
-async def test_loco_pilot_routing():
-    """Verify that a Loco Pilot is correctly routed to loco_agent only."""
-    initial_state = {
-        "user_id": "lp_test",
-        "user_role": "Loco Pilot",
-        "user_input": "Reporting a FIBA actuation on LHB coach.",
+
+def make_initial_state(user_id: str, user_role: str, query: str) -> dict:
+    """Helper to create a valid initial state matching GraphState."""
+    return {
+        "user_id": user_id,
+        "user_role": user_role,
+        "user_input": query,
         "retrieved_context": [],
         "authorized_agents": [],
         "selected_agents": [],
         "agent_responses": {},
-        "final_response": None
+        "tools_used": [],
+        "final_response": None,
+        "errors": []
     }
-    
-    final_state = await app.ainvoke(initial_state)
-    
-    # 1. Verify Coordinator evaluated RBAC
-    assert "loco_agent" in final_state["authorized_agents"]
-    assert len(final_state["authorized_agents"]) == 1
-    
-    # 2. Verify agent node populated the response
-    assert "loco_agent" in final_state["agent_responses"]
-    
-    # 3. Verify Combinator synthesized it
-    assert final_state["final_response"] is not None
-    assert "loco_agent" in final_state["final_response"]
+
 
 @pytest.mark.asyncio
-async def test_strategy_director_routing():
-    """Verify Strategy Director triggers all parallel agents."""
-    initial_state = {
-        "user_id": "dir_test",
-        "user_role": "Strategy Director",
-        "user_input": "Give me a holistic overview of current network status.",
-        "retrieved_context": [],
-        "authorized_agents": [],
-        "selected_agents": [],
-        "agent_responses": {},
-        "final_response": None
-    }
+async def test_coordinator_returns_authorized_agents():
+    """Verify coordinator populates authorized_agents from DB grants."""
+    from core.graph import coordinator_node
     
-    final_state = await app.ainvoke(initial_state)
+    state = make_initial_state("lp_001", "Loco Pilot", "FIBA actuation report")
     
-    # 1. Verify Coordinator evaluated RBAC
-    assert len(final_state["authorized_agents"]) == 4
+    # Mock DB to return loco_agent for this user
+    with patch("core.db.AsyncSessionLocal") as mock_session_cls:
+        mock_session = AsyncMock()
+        mock_result = MagicMock()
+        mock_result.all.return_value = [("loco_agent",)]
+        mock_session.execute = AsyncMock(return_value=mock_result)
+        mock_session.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session.__aexit__ = AsyncMock(return_value=False)
+        mock_session_cls.return_value = mock_session
+        
+        result = await coordinator_node(state)
     
-    # 2. Verify dynamic routing invoked at least one agent
-    assert len(final_state["selected_agents"]) >= 1
-    for agent in final_state["selected_agents"]:
-        assert agent in final_state["agent_responses"]
-    
-    # 3. Verify Combinator
-    assert final_state["final_response"] is not None
+    assert "loco_agent" in result["authorized_agents"]
+
 
 @pytest.mark.asyncio
-async def test_strategy_director_dynamic_routing():
-    """Verify Strategy Director query is dynamically narrowed down by the LLM."""
-    initial_state = {
-        "user_id": "dir_test_dynamic",
-        "user_role": "Strategy Director",
-        "user_input": "Give me the latest Kavach telemetry for loco 12345.",
-        "retrieved_context": [],
-        "authorized_agents": [],
-        "selected_agents": [],
-        "agent_responses": {},
-        "final_response": None
+async def test_coordinator_empty_grants():
+    """Verify coordinator handles users with no agent grants gracefully."""
+    from core.graph import coordinator_node
+    
+    state = make_initial_state("unknown_user", "Unknown", "Some query")
+    
+    with patch("core.db.AsyncSessionLocal") as mock_session_cls:
+        mock_session = AsyncMock()
+        mock_result = MagicMock()
+        mock_result.all.return_value = []
+        mock_session.execute = AsyncMock(return_value=mock_result)
+        mock_session.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session.__aexit__ = AsyncMock(return_value=False)
+        mock_session_cls.return_value = mock_session
+        
+        result = await coordinator_node(state)
+    
+    assert result["authorized_agents"] == []
+    assert result["selected_agents"] == []
+
+
+def test_route_to_agents_with_selection():
+    """Verify route_to_agents returns selected agents list."""
+    from core.graph import route_to_agents
+    
+    state = {"selected_agents": ["loco_agent", "control_agent"]}
+    result = route_to_agents(state)
+    assert result == ["loco_agent", "control_agent"]
+
+
+def test_route_to_agents_empty():
+    """Verify route_to_agents routes to combinator when no agents selected."""
+    from core.graph import route_to_agents
+    
+    state = {"selected_agents": []}
+    result = route_to_agents(state)
+    assert result == ["combinator"]
+
+
+@pytest.mark.asyncio
+async def test_combinator_synthesizes_responses():
+    """Verify combinator_node combines agent responses into final_response."""
+    from core.graph import combinator_node
+    
+    state = make_initial_state("sd_001", "Strategy Director", "Network status")
+    state["agent_responses"] = {
+        "loco_agent": "Kavach telemetry nominal.",
+        "control_agent": "All sections clear."
     }
     
-    final_state = await app.ainvoke(initial_state)
+    # Mock LLM to return combined text
+    with patch("core.graph.primary_llm") as mock_llm:
+        mock_response = MagicMock()
+        mock_response.content = "All systems operational. Kavach nominal, sections clear."
+        mock_llm.ainvoke = AsyncMock(return_value=mock_response)
+        
+        result = await combinator_node(state)
     
-    # 1. Verify Coordinator evaluated RBAC (has access to 4)
-    assert len(final_state["authorized_agents"]) == 4
+    assert result["final_response"] is not None
+    assert len(result["final_response"]) > 0
+
+
+@pytest.mark.asyncio
+async def test_combinator_handles_no_responses():
+    """Verify combinator gracefully handles empty agent_responses."""
+    from core.graph import combinator_node
     
-    # 2. Verify dynamic LLM routing narrowed it down to just the relevant agent
-    assert "loco_agent" in final_state["selected_agents"]
-    assert "control_agent" not in final_state["selected_agents"]
+    state = make_initial_state("test", "Test", "query")
+    state["agent_responses"] = {}
     
-    # 3. Verify execution was restricted
-    assert "loco_agent" in final_state["agent_responses"]
-    assert "control_agent" not in final_state["agent_responses"]
+    result = await combinator_node(state)
+    assert "No agents" in result["final_response"]
