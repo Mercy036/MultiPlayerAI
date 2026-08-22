@@ -1,0 +1,46 @@
+{
+  "roles": {
+    "loco_pilot": ["loco_agent"],
+    "train_manager": ["loco_agent"],
+    "section_controller": ["control_agent"],
+    "station_master": ["control_agent"],
+    "cw_txr": ["maintenance_agent"],
+    "strategy_director": [
+      "loco_agent",
+      "control_agent",
+      "maintenance_agent",
+      "decision_agent"
+    ]
+  },
+  "agents": {
+    "loco_agent": {
+      "prompt_key": "loco_agent",
+      "tools": [
+        "get_kavach_telemetry",
+        "query_lhb_manual"
+      ]
+    },
+    "control_agent": {
+      "prompt_key": "control_agent",
+      "tools": [
+        "get_coa_status",
+        "get_cms_crew_info",
+        "get_rtis_tracking"
+      ]
+    },
+    "maintenance_agent": {
+      "prompt_key": "maintenance_agent",
+      "tools": [
+        "query_lhb_manual",
+        "query_cmm_registry"
+      ]
+    },
+    "decision_agent": {
+      "prompt_key": "decision_agent",
+      "tools": [
+        "get_coa_status",
+        "query_cmm_registry"
+      ]
+    }
+  }
+}
