@@ -1,5 +1,8 @@
 from typing import List, Dict, Any
-from .state import MemoryFragment
+from core.schemas import MemoryFragment, FragmentorDecision
+from core.config import settings
+from google import genai
+import asyncio
 
 class PGVectorMemoryManager:
     """
@@ -23,34 +26,64 @@ class PGVectorMemoryManager:
         """
         Saves a generated fragment to the PGVector database.
         """
-        print(f"[Memory] Writing fragment {fragment['fragment_id']} (Public: {fragment['is_public']})")
+        print(f"[Memory] Writing fragment {fragment.fragment_id} (Public: {fragment.is_public})")
         self.mock_db.append(fragment)
 
 # Singleton instance for the prototype
 memory_manager = PGVectorMemoryManager()
 
-def fragmentor_node(state: Dict[str, Any]) -> Dict[str, Any]:
+async def process_and_store_memory(state: Dict[str, Any]):
     """
-    The Fragmentor LLM node. Evaluates the full interaction, extracts critical 
+    The Background Fragmentor LLM node. Evaluates the full interaction, extracts critical 
     operational variables, and stores structured fragments via the write policy.
     """
     user_id = state.get("user_id")
+    user_input = state.get("user_input", "")
     final_response = state.get("final_response", "")
     selected_agents = state.get("selected_agents", [])
-    resources_used = state.get("resources_used", [])
     
-    # In a real implementation, an LLM would extract summary keywords and determine visibility.
-    mock_fragment: MemoryFragment = {
-        "fragment_id": f"frag_{user_id}_1234",
-        "invoking_user": user_id,
-        "agents_invoked": selected_agents,
-        "resources_used": resources_used,
-        "summary_keywords": ["mock", "incident", "fiba"],
-        "content": final_response,
-        "timestamp": "2026-08-21T00:00:00Z",
-        "is_public": True # Public memory
-    }
-    
-    memory_manager.write_policy(mock_fragment)
-    
-    return state
+    try:
+        client = genai.Client(api_key=settings.google_api_key)
+        prompt = f"""
+        Analyze the following interaction and extract the core details:
+        User Query: {user_input}
+        Final Response: {final_response}
+        """
+        
+        def _get_decision():
+            interaction = client.interactions.create(
+                model=settings.primary_model_name,
+                input=prompt,
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": FragmentorDecision.model_json_schema()
+                },
+            )
+            return interaction.output_text
+
+        # Run synchronously in thread to avoid blocking event loop
+        output_text = await asyncio.to_thread(_get_decision)
+        decision = FragmentorDecision.model_validate_json(output_text)
+        
+        fragment = MemoryFragment(
+            invoking_user=user_id,
+            agents_invoked=selected_agents,
+            resources_used=decision.extracted_resources,
+            summary_keywords=decision.summary_keywords,
+            content=final_response,
+            is_public=decision.is_public
+        )
+    except Exception as e:
+        print(f"Warning: Fragmentor LLM failed. Falling back to secure defaults. {e}")
+        # Fallback to private memory with minimal extraction
+        fragment = MemoryFragment(
+            invoking_user=user_id,
+            agents_invoked=selected_agents,
+            resources_used=[],
+            summary_keywords=["fallback", "error"],
+            content=final_response,
+            is_public=False
+        )
+        
+    memory_manager.write_policy(fragment)

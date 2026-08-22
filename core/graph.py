@@ -114,11 +114,6 @@ async def combinator_node(state: GraphState) -> GraphState:
         
     return state
 
-# 6. Fragmentor Node (Write Policy)
-async def fragmentor_node(state: GraphState) -> GraphState:
-    """Creates a memory fragment and writes it to DB."""
-    # In a real run, this calls memory_service.write_user_memory
-    return state
 
 # Build the Graph
 workflow = StateGraph(GraphState)
@@ -126,7 +121,6 @@ workflow = StateGraph(GraphState)
 workflow.add_node("read_policy", read_policy_node)
 workflow.add_node("coordinator", coordinator_node)
 workflow.add_node("combinator", combinator_node)
-workflow.add_node("fragmentor", fragmentor_node)
 
 # Add Agent Nodes dynamically from access_graph
 for agent_id in ACCESS_GRAPH.get("agents", {}).keys():
@@ -140,8 +134,7 @@ workflow.add_edge("read_policy", "coordinator")
 # Add conditional edges from coordinator to agents
 workflow.add_conditional_edges("coordinator", route_to_agents)
 
-workflow.add_edge("combinator", "fragmentor")
-workflow.add_edge("fragmentor", END)
+workflow.add_edge("combinator", END)
 
 # Compile the graph
 app = workflow.compile()

@@ -1,7 +1,8 @@
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, BackgroundTasks
 from contextlib import asynccontextmanager
 from core.db import init_db, AsyncSessionLocal
 from core.memory_service import memory_service
+from core.memory import process_and_store_memory
 from core.graph import app as graph_engine
 from api.schemas import QueryRequest, QueryResponse
 from typing import List
@@ -21,7 +22,7 @@ app = FastAPI(
 )
 
 @app.post("/api/v1/query", response_model=QueryResponse)
-async def submit_query(request: QueryRequest):
+async def submit_query(request: QueryRequest, background_tasks: BackgroundTasks):
     """
     Submits a query to the multi-agent system.
     Evaluates RBAC and routes to appropriate agents based on user role.
@@ -40,6 +41,9 @@ async def submit_query(request: QueryRequest):
     
     try:
         final_state = await graph_engine.ainvoke(initial_state)
+        
+        # Trigger the fragmentor Write Policy in the background
+        background_tasks.add_task(process_and_store_memory, final_state)
         
         return QueryResponse(
             final_response=final_state.get("final_response", "Error: No response generated."),
