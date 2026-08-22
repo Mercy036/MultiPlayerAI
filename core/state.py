@@ -9,6 +9,9 @@ def merge_dicts(a: Dict[str, str], b: Dict[str, str]) -> Dict[str, str]:
     res.update(b)
     return res
 
+def merge_errors(a: List[Dict], b: List[Dict]) -> List[Dict]:
+    return (a or []) + (b or [])
+
 class GraphState(TypedDict):
     """
     Maintains the state of the graph traversal for a single incident query.
@@ -29,3 +32,6 @@ class GraphState(TypedDict):
     
     # Final Output
     final_response: Optional[str]
+    
+    # Observability
+    errors: Annotated[List[Dict[str, Any]], merge_errors]
