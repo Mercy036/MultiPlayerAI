@@ -21,6 +21,13 @@ async def read_policy_node(state: GraphState) -> GraphState:
     state["retrieved_context"] = [{"content": "Mock memory context"}]
     return state
 
+import asyncio
+from google import genai
+from pydantic import BaseModel, Field
+
+class AgentSelection(BaseModel):
+    selected_agents: List[str] = Field(description="List of selected agents.")
+
 # 2. Coordinator Node
 async def coordinator_node(state: GraphState) -> GraphState:
     """Evaluates query and selects appropriate agents from authorized list."""
@@ -28,9 +35,44 @@ async def coordinator_node(state: GraphState) -> GraphState:
     authorized_agents = G_UA_MAP.get(role, [])
     state["authorized_agents"] = authorized_agents
     
-    # Normally LLM decides which of the authorized agents to call. 
-    # For now, we statically select all authorized agents for simplicity in Phase 2
-    state["selected_agents"] = authorized_agents
+    if not authorized_agents:
+        state["selected_agents"] = []
+        return state
+        
+    try:
+        from core.config import settings
+        client = genai.Client(api_key=settings.google_api_key)
+        prompt = f"""
+        Given the user query below, select the strictly necessary agents from this authorized list: {authorized_agents} to fulfill the request.
+        If none apply, return an empty list.
+        User Query: {state.get("user_input")}
+        """
+        
+        def _get_selection():
+            interaction = client.interactions.create(
+                model=settings.primary_model_name,
+                input=prompt,
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": AgentSelection.model_json_schema()
+                },
+            )
+            return interaction.output_text
+
+        # Run synchronously in thread to avoid blocking event loop
+        output_text = await asyncio.to_thread(_get_selection)
+        
+        # Output is returned as a JSON string matching the schema.
+        selection = AgentSelection.model_validate_json(output_text)
+        
+        # Intersect with authorized agents to prevent hallucination of access
+        final_selection = [agent for agent in selection.selected_agents if agent in authorized_agents]
+        state["selected_agents"] = final_selection
+    except Exception as e:
+        print(f"Warning: Dynamic routing failed. Falling back to all authorized agents. {e}")
+        state["selected_agents"] = authorized_agents
+        
     return state
 
 # 3. Dynamic Routing Function

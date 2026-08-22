@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     """
     # LLM Settings
     primary_model_provider: str = "google_genai"
-    primary_model_name: str = "gemini-1.5-pro"
+    primary_model_name: str = "gemini-3.7-flash"
     primary_model_temperature: float = 0.0
     
     fallback_model_provider: str = "groq"
