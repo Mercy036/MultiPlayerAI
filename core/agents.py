@@ -1,7 +1,12 @@
+import json
+import os
+from pathlib import Path
+
 from core.config import settings
 from langchain.chat_models import init_chat_model
 
-# Central LLM Initialization utilizing LangChain's dynamic factory
+# ── Central LLM Initialization utilizing LangChain's dynamic factory ──
+
 def get_primary_llm():
     """Returns the primary reasoning model dynamically loaded from config."""
     if not settings.google_api_key and settings.primary_model_provider == "google_genai":
@@ -38,28 +43,41 @@ fallback_llm = get_fallback_llm()
 from core.resources.universal.tools import TOOL_REGISTRY
 from langgraph.prebuilt import create_react_agent
 from core.prompt_registry import prompt_registry
-import json
-import os
 
-# Define the global Agent Topology (G_AR)
-# This maps each agent to its required tools and its role-specific prompt.
-AGENT_TOPOLOGY = {
-    "diagnostics_agent": {
-        "system_prompt": prompt_registry.get_prompt("diagnostics_agent"),
-        "tools": ["query_lhb_manual"]
-    },
-    "operations_agent": {
-        "system_prompt": prompt_registry.get_prompt("operations_agent"),
-        "tools": ["get_coa_status", "get_rtis_tracking"]
-    },
-    "maintenance_agent": {
-        "system_prompt": prompt_registry.get_prompt("maintenance_agent"),
-        "tools": ["query_cmm_registry", "get_cms_crew_info"]
-    },
-    "decision_agent": {
-      "system_prompt": prompt_registry.get_prompt("decision_agent"),
-      "tools": ["get_coa_status", "query_cmm_registry"]
-    }
+# ── Load Agent Topology from access_graph.json (G_AR configuration) ──
+
+def load_agent_topology() -> dict:
+    """
+    Loads agent definitions from access_graph.json.
+    Maps each agent to its required tools and role-specific prompt.
+    
+    This replaces the previously hardcoded AGENT_TOPOLOGY dict, enabling
+    configuration-driven agent provisioning aligned with the paper's G_AR graph.
+    """
+    config_path = Path(__file__).parent.parent / "config" / "access_graph.json"
+    if not config_path.exists():
+        print(f"Warning: access_graph.json not found at {config_path}. Using empty topology.")
+        return {}
+    
+    with open(config_path, "r") as f:
+        data = json.load(f)
+    
+    topology = {}
+    for agent_id, agent_config in data.get("agents", {}).items():
+        prompt_key = agent_config.get("prompt_key", agent_id)
+        topology[agent_id] = {
+            "system_prompt": prompt_registry.get_prompt(prompt_key, f"You are {agent_id}."),
+            "tools": agent_config.get("tools", [])
+        }
+    return topology
+
+AGENT_TOPOLOGY = load_agent_topology()
+
+# ── G_AR_MAP: Resolved tool objects for each agent (used by tests and graph) ──
+
+G_AR_MAP = {
+    agent_id: [TOOL_REGISTRY[t] for t in cfg["tools"] if t in TOOL_REGISTRY]
+    for agent_id, cfg in AGENT_TOPOLOGY.items()
 }
 
 def get_agent_executor(agent_id: str):
