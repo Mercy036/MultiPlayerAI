@@ -57,3 +57,12 @@ def load_settings() -> Settings:
 
 # Global settings instance
 settings = load_settings()
+
+# Activate LangSmith tracing by pushing into os.environ
+# LangChain auto-detects these environment variables for trace instrumentation
+if settings.langchain_tracing_v2:
+    os.environ["LANGCHAIN_TRACING_V2"] = "true"
+    if settings.langchain_api_key:
+        os.environ["LANGCHAIN_API_KEY"] = settings.langchain_api_key
+    if settings.langchain_project:
+        os.environ["LANGCHAIN_PROJECT"] = settings.langchain_project
