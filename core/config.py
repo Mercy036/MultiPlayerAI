@@ -1,3 +1,5 @@
+import json
+import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -30,5 +32,23 @@ class Settings(BaseSettings):
         extra="ignore"
     )
 
+def load_settings() -> Settings:
+    config_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config", "app_config.json")
+    if os.path.exists(config_path):
+        with open(config_path, "r") as f:
+            data = json.load(f)
+            flat_data = {
+                "primary_model_provider": data.get("llm", {}).get("primary", {}).get("provider", "google_genai"),
+                "primary_model_name": data.get("llm", {}).get("primary", {}).get("model_name", "gemini-3.7-flash"),
+                "primary_model_temperature": data.get("llm", {}).get("primary", {}).get("temperature", 0.0),
+                "fallback_model_provider": data.get("llm", {}).get("fallback", {}).get("provider", "groq"),
+                "fallback_model_name": data.get("llm", {}).get("fallback", {}).get("model_name", "llama3-70b-8192"),
+                "fallback_model_temperature": data.get("llm", {}).get("fallback", {}).get("temperature", 0.0),
+                "database_url": data.get("database", {}).get("url", "postgresql+asyncpg://postgres:postgres@localhost:5432/multiplayer_db"),
+                "langchain_tracing_v2": data.get("langchain", {}).get("tracing_v2", False)
+            }
+            return Settings(**flat_data)
+    return Settings()
+
 # Global settings instance
-settings = Settings()
+settings = load_settings()
