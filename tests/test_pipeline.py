@@ -1,6 +1,6 @@
 import pytest
 import asyncio
-from core.graph import app, G_UA_MAP
+from core.graph import app
 
 @pytest.fixture(scope="session")
 def event_loop():
