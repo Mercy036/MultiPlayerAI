@@ -41,13 +41,3 @@ src/seed_db.py              Seeds the DB with the Coach 5 / Faiveley / Agra-Pray
 app/streamlit_app.py        Demo UI (role selector + query box; memory-inspector is TODO)
 tests/                      Unit + end-to-end smoke tests (no API key required)
 ```
-
-## Next steps (in priority order)
-
-1. Wire a real LLM call into `llm_call` (Anthropic/OpenAI) in place of the stub.
-2. Make `promote_to_shared` in `graph.py` a real decision instead of always-`True` —
-   rule-based ("state changed") or an LLM judge, matching Event *t=3* in the blueprint.
-3. Pass real args (train_id / coach / section / pilot_id) from `IncidentState` into the
-   `RESOURCE_FUNCS` calls in `graph.py` instead of the placeholder strings.
-4. Streamlit: add the memory-inspector panel (fragments visible vs. greyed-out per role)
-   and a grant/revoke button to demo the relief-pilot dynamic-access scenario.
