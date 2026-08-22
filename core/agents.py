@@ -40,18 +40,28 @@ from langgraph.prebuilt import create_react_agent
 import json
 import os
 
-def load_access_graph():
-    config_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config", "access_graph.json")
-    if os.path.exists(config_path):
-        with open(config_path, "r") as f:
-            return json.load(f)
-    return {"agents": {}, "roles": {}}
-
-ACCESS_GRAPH = load_access_graph()
+AGENT_TOPOLOGY = {
+    "loco_agent": {
+      "prompt": "You are the Locomotive Operations Specialist. Use your tools to answer queries related to on-site tactical execution.",
+      "tools": ["get_kavach_telemetry", "query_lhb_manual"]
+    },
+    "control_agent": {
+      "prompt": "You are the Traffic and Operations Coordinator. Use your tools to answer macro-level traffic regulation queries.",
+      "tools": ["get_coa_status", "get_cms_crew_info", "get_rtis_tracking"]
+    },
+    "maintenance_agent": {
+      "prompt": "You are the Rolling Stock Diagnostics Expert. Use your tools to provide technical maintenance guidance.",
+      "tools": ["query_lhb_manual", "query_cmm_registry"]
+    },
+    "decision_agent": {
+      "prompt": "You are the Strategic Synthesizer. Use your tools to provide holistic systemic oversight.",
+      "tools": ["get_coa_status", "query_cmm_registry"]
+    }
+}
 
 def get_agent_executor(agent_id: str):
-    """Creates a LangGraph ReAct agent strictly bound to the tools permitted in access graph."""
-    agent_config = ACCESS_GRAPH.get("agents", {}).get(agent_id)
+    """Creates a LangGraph ReAct agent strictly bound to its globally permitted tools."""
+    agent_config = AGENT_TOPOLOGY.get(agent_id)
     if not agent_config:
         return None
         

@@ -1,89 +1,75 @@
 from typing import List, Dict, Any
-from core.schemas import MemoryFragment, FragmentorDecision
+from core.schemas import MemoryFragmentCreate, MemoryTier
 from core.config import settings
+from core.memory_service import memory_service
+from core.db import AsyncSessionLocal
 from google import genai
 import asyncio
 
-class PGVectorMemoryManager:
-    """
-    Stub for PGVector Database manager.
-    Handles both User Memory (Private/Public) and Agent Memory.
-    """
-    def __init__(self):
-        # In a real implementation, this would connect to a PostgreSQL + PGVector instance.
-        self.mock_db: List[MemoryFragment] = []
-        
-    def read_policy(self, user_id: str, user_role: str, query: str) -> List[MemoryFragment]:
-        """
-        Retrieves relevant memory fragments based on semantic search and access policies.
-        Users can access their own private memory and universal public memory.
-        """
-        print(f"[Memory] Reading context for User {user_id} ({user_role}) on query: '{query}'")
-        # Return mock context
-        return []
+PRIVATE_WRITE_PROMPT = (
+    "Extract key concepts from this interaction that would be useful for this specific user. "
+    "Create a standalone memory capturing the core information as a concise key-value pair."
+)
 
-    def write_policy(self, fragment: MemoryFragment):
-        """
-        Saves a generated fragment to the PGVector database.
-        """
-        print(f"[Memory] Writing fragment {fragment.fragment_id} (Public: {fragment.is_public})")
-        self.mock_db.append(fragment)
+SHARED_WRITE_PROMPT = (
+    "Extract generally applicable knowledge from this interaction that would benefit any "
+    "authorized user. Remove user-specific detail. Create a standalone, shareable memory as a "
+    "concise key-value pair."
+)
 
-# Singleton instance for the prototype
-memory_manager = PGVectorMemoryManager()
+async def _extract_fragment(client, prompt: str, interaction: str) -> str:
+    """Helper to call LLM for memory transformation."""
+    full_prompt = f"{prompt}\n\nInteraction:\n{interaction}"
+    def _call():
+        res = client.models.generate_content(
+            model=settings.primary_model_name,
+            contents=full_prompt
+        )
+        return res.text
+    return await asyncio.to_thread(_call)
 
 async def process_and_store_memory(state: Dict[str, Any]):
     """
-    The Background Fragmentor LLM node. Evaluates the full interaction, extracts critical 
-    operational variables, and stores structured fragments via the write policy.
+    Dual-Transformation Write Policy.
+    Extracts both private and shared fragments and stores them in PGVector.
     """
     user_id = state.get("user_id")
     user_input = state.get("user_input", "")
     final_response = state.get("final_response", "")
     selected_agents = state.get("selected_agents", [])
+    resources_used = state.get("resources_used", [])
+    
+    # Attribute memory to the primary agent used
+    agent_id = selected_agents[0] if selected_agents else "system"
+    
+    interaction = f"User Query: {user_input}\nFinal Response: {final_response}"
+    client = genai.Client(api_key=settings.google_api_key)
     
     try:
-        client = genai.Client(api_key=settings.google_api_key)
-        prompt = f"""
-        Analyze the following interaction and extract the core details:
-        User Query: {user_input}
-        Final Response: {final_response}
-        """
-        
-        def _get_decision():
-            interaction = client.interactions.create(
-                model=settings.primary_model_name,
-                input=prompt,
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": FragmentorDecision.model_json_schema()
-                },
-            )
-            return interaction.output_text
-
-        # Run synchronously in thread to avoid blocking event loop
-        output_text = await asyncio.to_thread(_get_decision)
-        decision = FragmentorDecision.model_validate_json(output_text)
-        
-        fragment = MemoryFragment(
-            invoking_user=user_id,
-            agents_invoked=selected_agents,
-            resources_used=decision.extracted_resources,
-            summary_keywords=decision.summary_keywords,
-            content=final_response,
-            is_public=decision.is_public
+        # Run private and shared extractions concurrently
+        private_content, shared_content = await asyncio.gather(
+            _extract_fragment(client, PRIVATE_WRITE_PROMPT, interaction),
+            _extract_fragment(client, SHARED_WRITE_PROMPT, interaction)
         )
+        
+        async with AsyncSessionLocal() as session:
+            # Save Private Fragment
+            await memory_service.write_user_memory(session, MemoryFragmentCreate(
+                content=private_content,
+                tier=MemoryTier.PRIVATE,
+                user_id=user_id,
+                agent_id=agent_id,
+                resources_used=resources_used
+            ))
+            
+            # Save Shared Fragment
+            await memory_service.write_user_memory(session, MemoryFragmentCreate(
+                content=shared_content,
+                tier=MemoryTier.SHARED,
+                user_id=user_id,
+                agent_id=agent_id,
+                resources_used=resources_used
+            ))
+            
     except Exception as e:
-        print(f"Warning: Fragmentor LLM failed. Falling back to secure defaults. {e}")
-        # Fallback to private memory with minimal extraction
-        fragment = MemoryFragment(
-            invoking_user=user_id,
-            agents_invoked=selected_agents,
-            resources_used=[],
-            summary_keywords=["fallback", "error"],
-            content=final_response,
-            is_public=False
-        )
-        
-    memory_manager.write_policy(fragment)
+        print(f"Warning: Memory fragment extraction failed. {e}")

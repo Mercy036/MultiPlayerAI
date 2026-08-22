@@ -9,3 +9,12 @@ class QueryRequest(BaseModel):
 class QueryResponse(BaseModel):
     final_response: str = Field(..., description="The synthesized output from the AI agents")
     agents_used: List[str] = Field(default_factory=list, description="List of agents that were invoked to fulfill the request")
+
+class GrantRequest(BaseModel):
+    user_id: str = Field(..., description="Unique ID of the user")
+    agent_id: str = Field(..., description="ID of the agent to grant/revoke access to")
+
+class TransferRequest(BaseModel):
+    from_user_id: str = Field(..., description="Unique ID of the original user")
+    to_user_id: str = Field(..., description="Unique ID of the new user")
+    agent_id: str = Field(..., description="ID of the agent to transfer access for")

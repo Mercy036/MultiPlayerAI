@@ -1,6 +1,6 @@
 import os
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
-from .models import Base
+from .models import Base, UserAgentGrant
 
 # Using asyncpg for asynchronous database operations
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+asyncpg://postgres:postgres@localhost:5432/multiplayer_db")

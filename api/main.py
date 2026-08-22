@@ -67,3 +67,54 @@ async def get_user_memory(user_id: str):
             return {"user_id": user_id, "memories": results}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+from core.models import UserAgentGrant
+from sqlalchemy.future import select
+from sqlalchemy import delete
+from api.schemas import GrantRequest, TransferRequest
+
+@app.post("/api/v1/graph/grant")
+async def grant_access(req: GrantRequest):
+    """Grant a user access to a specific agent."""
+    async with AsyncSessionLocal() as session:
+        # Check if already exists
+        result = await session.execute(select(UserAgentGrant).filter_by(user_id=req.user_id, agent_id=req.agent_id))
+        if result.scalar_one_or_none():
+            return {"status": "Already granted"}
+            
+        grant = UserAgentGrant(user_id=req.user_id, agent_id=req.agent_id)
+        session.add(grant)
+        await session.commit()
+    return {"status": "Granted", "user_id": req.user_id, "agent_id": req.agent_id}
+
+@app.post("/api/v1/graph/revoke")
+async def revoke_access(req: GrantRequest):
+    """Revoke a user's access to a specific agent."""
+    async with AsyncSessionLocal() as session:
+        await session.execute(
+            delete(UserAgentGrant).where(
+                UserAgentGrant.user_id == req.user_id,
+                UserAgentGrant.agent_id == req.agent_id
+            )
+        )
+        await session.commit()
+    return {"status": "Revoked", "user_id": req.user_id, "agent_id": req.agent_id}
+
+@app.post("/api/v1/graph/transfer")
+async def transfer_access(req: TransferRequest):
+    """Transfer access from one user to another (e.g., Relief Pilot scenario)."""
+    async with AsyncSessionLocal() as session:
+        # Revoke from original user
+        await session.execute(
+            delete(UserAgentGrant).where(
+                UserAgentGrant.user_id == req.from_user_id,
+                UserAgentGrant.agent_id == req.agent_id
+            )
+        )
+        # Grant to new user
+        result = await session.execute(select(UserAgentGrant).filter_by(user_id=req.to_user_id, agent_id=req.agent_id))
+        if not result.scalar_one_or_none():
+            grant = UserAgentGrant(user_id=req.to_user_id, agent_id=req.agent_id)
+            session.add(grant)
+        await session.commit()
+    return {"status": "Transferred", "from_user_id": req.from_user_id, "to_user_id": req.to_user_id, "agent_id": req.agent_id}

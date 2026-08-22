@@ -1,15 +1,8 @@
 from typing import Dict, Any, List
 from langgraph.graph import StateGraph, START, END
 from core.state import GraphState
-from core.agents import primary_llm, fallback_llm, get_agent_executor, ACCESS_GRAPH
+from core.agents import primary_llm, fallback_llm, get_agent_executor, AGENT_TOPOLOGY
 from langchain_core.messages import SystemMessage, HumanMessage
-
-# 1. Read Policy Node
-async def read_policy_node(state: GraphState) -> GraphState:
-    """Mock implementation: Fetches memories from Vector DB."""
-    # In a real run, this calls memory_service.read_user_memory
-    state["retrieved_context"] = [{"content": "Mock memory context"}]
-    return state
 
 import asyncio
 from google import genai
@@ -20,9 +13,19 @@ class AgentSelection(BaseModel):
 
 # 2. Coordinator Node
 async def coordinator_node(state: GraphState) -> GraphState:
-    """Evaluates query and selects appropriate agents from authorized list."""
-    role = state.get("user_role")
-    authorized_agents = ACCESS_GRAPH.get("roles", {}).get(role, [])
+    """Evaluates query and selects appropriate agents from authorized list using DB."""
+    from sqlalchemy.future import select
+    from core.db import AsyncSessionLocal
+    from core.models import UserAgentGrant
+    
+    user_id = state.get("user_id")
+    
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            select(UserAgentGrant.agent_id).filter(UserAgentGrant.user_id == user_id)
+        )
+        authorized_agents = [row[0] for row in result.all()]
+        
     state["authorized_agents"] = authorized_agents
     
     if not authorized_agents:
@@ -73,22 +76,34 @@ def route_to_agents(state: GraphState) -> List[str]:
 # 4. Agent Nodes Definition
 def create_agent_node(agent_id: str):
     async def agent_node(state: GraphState):
+        from core.memory_service import memory_service
+        from core.db import AsyncSessionLocal
+        
+        user_id = state.get("user_id")
+        query = state.get("user_input")
+        
+        # Read Policy per Agent (Enforcing Equation 3)
+        try:
+            async with AsyncSessionLocal() as session:
+                memories = await memory_service.read_user_memory(session, user_id=user_id, agent_id=agent_id, query=query)
+            context_str = "\n".join([f"[{m['tier']}] {m['content']}" for m in memories]) if memories else "No relevant memories found."
+        except Exception as e:
+            print(f"Warning: Memory retrieval failed for {agent_id}. {e}")
+            context_str = "No relevant memories found."
+            
         executor = get_agent_executor(agent_id)
         
         if executor:
-            # Run the LangGraph ReAct agent (which handles tool calling)
-            response = await executor.ainvoke({"messages": [("user", state["user_input"])]})
+            input_message = f"Query: {query}\n\nRelevant Memory Context:\n{context_str}"
+            response = await executor.ainvoke({"messages": [("user", input_message)]})
             
-            # The output is the content of the last AI message
             if "messages" in response and len(response["messages"]) > 0:
                 content = response["messages"][-1].content
             else:
                 content = ""
         else:
-            # Fallback for deterministic testing without API keys
-            content = f"[{agent_id}] Simulated response for: {state['user_input']} using permitted tools."
+            content = f"[{agent_id}] Simulated response for: {query} with context: {context_str}"
             
-        # ONLY return the delta to prevent InvalidUpdateError during parallel execution
         return {"agent_responses": {agent_id: content}}
     return agent_node
 
@@ -118,18 +133,16 @@ async def combinator_node(state: GraphState) -> GraphState:
 # Build the Graph
 workflow = StateGraph(GraphState)
 
-workflow.add_node("read_policy", read_policy_node)
 workflow.add_node("coordinator", coordinator_node)
 workflow.add_node("combinator", combinator_node)
 
-# Add Agent Nodes dynamically from access_graph
-for agent_id in ACCESS_GRAPH.get("agents", {}).keys():
+# Add Agent Nodes dynamically from AGENT_TOPOLOGY
+for agent_id in AGENT_TOPOLOGY.keys():
     workflow.add_node(agent_id, create_agent_node(agent_id))
     workflow.add_edge(agent_id, "combinator")
 
 # Define edges
-workflow.add_edge(START, "read_policy")
-workflow.add_edge("read_policy", "coordinator")
+workflow.add_edge(START, "coordinator")
 
 # Add conditional edges from coordinator to agents
 workflow.add_conditional_edges("coordinator", route_to_agents)
