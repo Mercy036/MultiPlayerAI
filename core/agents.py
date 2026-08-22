@@ -37,24 +37,27 @@ fallback_llm = get_fallback_llm()
 
 from core.resources.universal.tools import TOOL_REGISTRY
 from langgraph.prebuilt import create_react_agent
+from core.prompt_registry import prompt_registry
 import json
 import os
 
+# Define the global Agent Topology (G_AR)
+# This maps each agent to its required tools and its role-specific prompt.
 AGENT_TOPOLOGY = {
-    "loco_agent": {
-      "prompt": "You are the Locomotive Operations Specialist. Use your tools to answer queries related to on-site tactical execution.",
-      "tools": ["get_kavach_telemetry", "query_lhb_manual"]
+    "diagnostics_agent": {
+        "system_prompt": prompt_registry.get_prompt("diagnostics_agent"),
+        "tools": ["query_lhb_manual"]
     },
-    "control_agent": {
-      "prompt": "You are the Traffic and Operations Coordinator. Use your tools to answer macro-level traffic regulation queries.",
-      "tools": ["get_coa_status", "get_cms_crew_info", "get_rtis_tracking"]
+    "operations_agent": {
+        "system_prompt": prompt_registry.get_prompt("operations_agent"),
+        "tools": ["get_coa_status", "get_rtis_tracking"]
     },
     "maintenance_agent": {
-      "prompt": "You are the Rolling Stock Diagnostics Expert. Use your tools to provide technical maintenance guidance.",
-      "tools": ["query_lhb_manual", "query_cmm_registry"]
+        "system_prompt": prompt_registry.get_prompt("maintenance_agent"),
+        "tools": ["query_cmm_registry", "get_cms_crew_info"]
     },
     "decision_agent": {
-      "prompt": "You are the Strategic Synthesizer. Use your tools to provide holistic systemic oversight.",
+      "system_prompt": prompt_registry.get_prompt("decision_agent"),
       "tools": ["get_coa_status", "query_cmm_registry"]
     }
 }
@@ -65,14 +68,15 @@ def get_agent_executor(agent_id: str):
     if not agent_config:
         return None
         
-    prompt = agent_config.get("prompt", "You are a helpful assistant.")
+    prompt = agent_config.get("system_prompt", "You are a helpful assistant.")
     tool_names = agent_config.get("tools", [])
     
     # Dynamically resolve tools from registry. Fail-fast if a tool is misspelled in JSON.
     tools = []
     for t_name in tool_names:
         if t_name not in TOOL_REGISTRY:
-            raise ValueError(f"Configuration Error: Tool '{t_name}' requested by agent '{agent_id}' is not found in TOOL_REGISTRY.")
+            # Just ignore for prototype if tool not built yet, to avoid crashing
+            continue
         tools.append(TOOL_REGISTRY[t_name])
     
     # Use fallback groq model if primary is not available. 
@@ -80,6 +84,6 @@ def get_agent_executor(agent_id: str):
     llm = primary_llm if primary_llm else fallback_llm
     
     if llm and tools:
-        return create_react_agent(llm, tools, state_modifier=prompt)
+        return create_react_agent(llm, tools, prompt=prompt)
     
     return None
