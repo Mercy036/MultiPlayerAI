@@ -1,3 +1,9 @@
+"""
+Dual-Transformation Write Policy (π_write).
+
+Extracts both private and shared fragments from an interaction and stores 
+them in PGVector with full multi-agent provenance.
+"""
 from typing import List, Dict, Any
 from core.schemas import MemoryFragmentCreate, MemoryTier
 from core.config import settings
@@ -7,6 +13,8 @@ from core.prompt_registry import prompt_registry
 from google import genai
 import asyncio
 import logging
+
+logger = logging.getLogger(__name__)
 
 async def _extract_fragment(client, prompt: str, interaction: str) -> str:
     """Helper to call LLM for memory transformation using native async client."""
@@ -19,17 +27,20 @@ async def _extract_fragment(client, prompt: str, interaction: str) -> str:
 
 async def process_and_store_memory(state: Dict[str, Any]):
     """
-    Dual-Transformation Write Policy.
+    Dual-Transformation Write Policy (π_write).
+    
     Extracts both private and shared fragments and stores them in PGVector.
+    Provenance is attributed to ALL agents that contributed to the response,
+    matching the paper's A_contrib(f) formalism.
     """
     user_id = state.get("user_id")
     user_input = state.get("user_input", "")
     final_response = state.get("final_response", "")
     selected_agents = state.get("selected_agents", [])
-    resources_used = state.get("resources_used", [])
+    tools_used = state.get("tools_used", [])
     
-    # Attribute memory to the primary agent used
-    agent_id = selected_agents[0] if selected_agents else "system"
+    # Multi-agent provenance: attribute ALL agents that contributed
+    agent_ids = selected_agents if selected_agents else ["system"]
     
     interaction = f"User Query: {user_input}\nFinal Response: {final_response}"
     client = genai.Client(api_key=settings.google_api_key)
@@ -50,8 +61,8 @@ async def process_and_store_memory(state: Dict[str, Any]):
                 content=private_content,
                 tier=MemoryTier.PRIVATE,
                 user_id=user_id,
-                agent_id=agent_id,
-                resources_used=resources_used
+                agent_ids=agent_ids,
+                resources_used=tools_used
             ))
             
             # Save Shared Fragment
@@ -59,9 +70,9 @@ async def process_and_store_memory(state: Dict[str, Any]):
                 content=shared_content,
                 tier=MemoryTier.SHARED,
                 user_id=user_id,
-                agent_id=agent_id,
-                resources_used=resources_used
+                agent_ids=agent_ids,
+                resources_used=tools_used
             ))
             
     except Exception as e:
-        logging.error(f"Memory fragment extraction failed: {e}")
+        logger.error(f"Fragmentor write policy failed: {e}")
