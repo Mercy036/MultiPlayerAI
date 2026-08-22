@@ -35,35 +35,35 @@ def get_fallback_llm():
 primary_llm = get_primary_llm()
 fallback_llm = get_fallback_llm()
 
-from core.resources.universal.tools import (
-    get_kavach_telemetry,
-    query_lhb_manual,
-    get_coa_status,
-    get_cms_crew_info,
-    query_cmm_registry,
-    get_rtis_tracking
-)
+from core.resources.universal.tools import TOOL_REGISTRY
 from langgraph.prebuilt import create_react_agent
+import json
+import os
 
-# Dummy RBAC definition (Agent-to-Resource Graph G_AR)
-G_AR_MAP = {
-    "loco_agent": [get_kavach_telemetry, query_lhb_manual],
-    "control_agent": [get_coa_status, get_cms_crew_info, get_rtis_tracking],
-    "maintenance_agent": [query_lhb_manual, query_cmm_registry],
-    "decision_agent": [get_coa_status, query_cmm_registry]
-}
+def load_access_graph():
+    config_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config", "access_graph.json")
+    if os.path.exists(config_path):
+        with open(config_path, "r") as f:
+            return json.load(f)
+    return {"agents": {}, "roles": {}}
 
-AGENT_PROMPTS = {
-    "loco_agent": "You are the Locomotive Operations Specialist. Use your tools to answer queries related to on-site tactical execution.",
-    "control_agent": "You are the Traffic and Operations Coordinator. Use your tools to answer macro-level traffic regulation queries.",
-    "maintenance_agent": "You are the Rolling Stock Diagnostics Expert. Use your tools to provide technical maintenance guidance.",
-    "decision_agent": "You are the Strategic Synthesizer. Use your tools to provide holistic systemic oversight."
-}
+ACCESS_GRAPH = load_access_graph()
 
 def get_agent_executor(agent_id: str):
-    """Creates a LangGraph ReAct agent strictly bound to the tools permitted in G_AR."""
-    tools = G_AR_MAP.get(agent_id, [])
-    prompt = AGENT_PROMPTS.get(agent_id, "You are a helpful assistant.")
+    """Creates a LangGraph ReAct agent strictly bound to the tools permitted in access graph."""
+    agent_config = ACCESS_GRAPH.get("agents", {}).get(agent_id)
+    if not agent_config:
+        return None
+        
+    prompt = agent_config.get("prompt", "You are a helpful assistant.")
+    tool_names = agent_config.get("tools", [])
+    
+    # Dynamically resolve tools from registry. Fail-fast if a tool is misspelled in JSON.
+    tools = []
+    for t_name in tool_names:
+        if t_name not in TOOL_REGISTRY:
+            raise ValueError(f"Configuration Error: Tool '{t_name}' requested by agent '{agent_id}' is not found in TOOL_REGISTRY.")
+        tools.append(TOOL_REGISTRY[t_name])
     
     # Use fallback groq model if primary is not available. 
     # For robust tool calling, primary (Gemini) is highly recommended.

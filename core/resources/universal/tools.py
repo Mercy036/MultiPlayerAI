@@ -29,3 +29,13 @@ def query_cmm_registry(coach_id: str) -> str:
 def get_rtis_tracking(train_id: str) -> str:
     """Retrieves macro-level GPS tracking data."""
     return f"[RTIS] Train {train_id} GPS Coordinates: 28.6139 N, 77.2090 E"
+
+TOOL_REGISTRY = {
+    "get_kavach_telemetry": get_kavach_telemetry,
+    "query_lhb_manual": query_lhb_manual,
+    "get_coa_status": get_coa_status,
+    "get_cms_crew_info": get_cms_crew_info,
+    "query_cmm_registry": query_cmm_registry,
+    "get_rtis_tracking": get_rtis_tracking
+}
+

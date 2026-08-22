@@ -1,18 +1,8 @@
 from typing import Dict, Any, List
 from langgraph.graph import StateGraph, START, END
 from core.state import GraphState
-from core.agents import primary_llm, fallback_llm, get_agent_executor
+from core.agents import primary_llm, fallback_llm, get_agent_executor, ACCESS_GRAPH
 from langchain_core.messages import SystemMessage, HumanMessage
-
-# Dummy RBAC definition (User-to-Agent Graph G_UA)
-G_UA_MAP = {
-    "Loco Pilot": ["loco_agent"],
-    "Train Manager": ["loco_agent"],
-    "Section Controller": ["control_agent"],
-    "Station Master": ["control_agent"],
-    "C&W TXR": ["maintenance_agent"],
-    "Strategy Director": ["loco_agent", "control_agent", "maintenance_agent", "decision_agent"]
-}
 
 # 1. Read Policy Node
 async def read_policy_node(state: GraphState) -> GraphState:
@@ -32,7 +22,7 @@ class AgentSelection(BaseModel):
 async def coordinator_node(state: GraphState) -> GraphState:
     """Evaluates query and selects appropriate agents from authorized list."""
     role = state.get("user_role")
-    authorized_agents = G_UA_MAP.get(role, [])
+    authorized_agents = ACCESS_GRAPH.get("roles", {}).get(role, [])
     state["authorized_agents"] = authorized_agents
     
     if not authorized_agents:
@@ -138,10 +128,10 @@ workflow.add_node("coordinator", coordinator_node)
 workflow.add_node("combinator", combinator_node)
 workflow.add_node("fragmentor", fragmentor_node)
 
-# Add Agent Nodes
-for agent in ["loco_agent", "control_agent", "maintenance_agent", "decision_agent"]:
-    workflow.add_node(agent, create_agent_node(agent))
-    workflow.add_edge(agent, "combinator")
+# Add Agent Nodes dynamically from access_graph
+for agent_id in ACCESS_GRAPH.get("agents", {}).keys():
+    workflow.add_node(agent_id, create_agent_node(agent_id))
+    workflow.add_edge(agent_id, "combinator")
 
 # Define edges
 workflow.add_edge(START, "read_policy")
