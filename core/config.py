@@ -1,6 +1,10 @@
 import json
 import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from dotenv import load_dotenv
+
+# Load .env explicitly into os.environ so LangChain's global init_chat_model detects it
+load_dotenv()
 
 class Settings(BaseSettings):
     """
@@ -9,7 +13,7 @@ class Settings(BaseSettings):
     """
     # LLM Settings
     primary_model_provider: str = "google_genai"
-    primary_model_name: str = "gemini-3.7-flash"
+    primary_model_name: str = "gemini-3.6-flash"
     primary_model_temperature: float = 0.0
     
     fallback_model_provider: str = "groq"
@@ -23,9 +27,10 @@ class Settings(BaseSettings):
     # Database Settings
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/multiplayer_db"
 
-    # Other Configs
+    # Observability & Tracing (LangSmith)
     langchain_tracing_v2: bool = False
-    
+    langchain_api_key: str = ""
+    langchain_project: str = "multiplayer-ai-dev"
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -39,7 +44,7 @@ def load_settings() -> Settings:
             data = json.load(f)
             flat_data = {
                 "primary_model_provider": data.get("llm", {}).get("primary", {}).get("provider", "google_genai"),
-                "primary_model_name": data.get("llm", {}).get("primary", {}).get("model_name", "gemini-3.7-flash"),
+                "primary_model_name": data.get("llm", {}).get("primary", {}).get("model_name", "gemini-2.5-flash"),
                 "primary_model_temperature": data.get("llm", {}).get("primary", {}).get("temperature", 0.0),
                 "fallback_model_provider": data.get("llm", {}).get("fallback", {}).get("provider", "groq"),
                 "fallback_model_name": data.get("llm", {}).get("fallback", {}).get("model_name", "llama3-70b-8192"),
