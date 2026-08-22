@@ -65,36 +65,30 @@ async def process_batch(graph, queries_batch):
             "user_role": q["user_role"],
             "user_input": q["query"],
             "retrieved_context": [],
-            "authorized_agents": [], # Coordinator node will populate this
+            "authorized_agents": [],
             "selected_agents": [],
             "agent_responses": {},
-            "tools_used": []
+            "tools_used": [],
+            "final_response": None,
+            "errors": []
         }
         config = {"configurable": {"thread_id": str(uuid.uuid4())}}
         tasks.append(graph.ainvoke(inputs, config))
     
     results = await asyncio.gather(*tasks, return_exceptions=True)
-    
-    # After batch completes, trigger memory extraction for each successful result
-    from core.memory import process_and_store_memory
-    memory_tasks = []
-    for res in results:
-        if not isinstance(res, Exception):
-            memory_tasks.append(process_and_store_memory(res))
-    
-    if memory_tasks:
-        await asyncio.gather(*memory_tasks, return_exceptions=True)
-        
     return results
 
 async def setup_test_data():
+    from core.seed import seed_access_graph
+    await seed_access_graph()
     async with AsyncSessionLocal() as session:
         from sqlalchemy import text
         await session.execute(text("DELETE FROM user_agent_grants WHERE user_id IN ('u_station_01', 'u_station_02')"))
+        await session.execute(text("DELETE FROM memory_fragments WHERE user_id IN ('u_station_01', 'u_station_02')"))
         session.add(UserAgentGrant(user_id="u_station_01", agent_id="control_agent"))
         session.add(UserAgentGrant(user_id="u_station_02", agent_id="control_agent"))
         await session.commit()
-        print("Mock user grants injected into database.")
+        print("Mock user grants and clean test environment prepared.")
 
 async def main():
     print("Initializing Database...")
