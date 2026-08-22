@@ -79,3 +79,5 @@ logs/
 # Docker
 .docker/
 docker-compose.override.yml
+
+architectural_analysis.md
