@@ -7,6 +7,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 import asyncio
 from google import genai
 from pydantic import BaseModel, Field
+import logging
 
 class AgentSelection(BaseModel):
     selected_agents: List[str] = Field(description="List of selected agents.")
@@ -41,29 +42,23 @@ async def coordinator_node(state: GraphState) -> GraphState:
         User Query: {state.get("user_input")}
         """
         
-        def _get_selection():
-            interaction = client.interactions.create(
-                model=settings.primary_model_name,
-                input=prompt,
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": AgentSelection.model_json_schema()
-                },
-            )
-            return interaction.output_text
-
-        # Run synchronously in thread to avoid blocking event loop
-        output_text = await asyncio.to_thread(_get_selection)
+        response = await client.aio.models.generate_content(
+            model=settings.primary_model_name,
+            contents=prompt,
+            config={
+                "response_mime_type": "application/json",
+                "response_schema": AgentSelection
+            }
+        )
         
         # Output is returned as a JSON string matching the schema.
-        selection = AgentSelection.model_validate_json(output_text)
+        selection = AgentSelection.model_validate_json(response.text)
         
         # Intersect with authorized agents to prevent hallucination of access
         final_selection = [agent for agent in selection.selected_agents if agent in authorized_agents]
         state["selected_agents"] = final_selection
     except Exception as e:
-        print(f"Warning: Dynamic routing failed. Falling back to all authorized agents. {e}")
+        logging.error(f"Dynamic routing failed. Falling back to all authorized agents. Error: {e}")
         state["selected_agents"] = authorized_agents
         
     return state
@@ -88,7 +83,7 @@ def create_agent_node(agent_id: str):
                 memories = await memory_service.read_user_memory(session, user_id=user_id, agent_id=agent_id, query=query)
             context_str = "\n".join([f"[{m['tier']}] {m['content']}" for m in memories]) if memories else "No relevant memories found."
         except Exception as e:
-            print(f"Warning: Memory retrieval failed for {agent_id}. {e}")
+            logging.error(f"Memory retrieval failed for {agent_id}. Error: {e}")
             context_str = "No relevant memories found."
             
         executor = get_agent_executor(agent_id)
@@ -96,15 +91,23 @@ def create_agent_node(agent_id: str):
         if executor:
             input_message = f"Query: {query}\n\nRelevant Memory Context:\n{context_str}"
             response = await executor.ainvoke({"messages": [("user", input_message)]})
-            
-            if "messages" in response and len(response["messages"]) > 0:
-                content = response["messages"][-1].content
+            tools_used = []
+            if "messages" in response:
+                for m in response["messages"]:
+                    if getattr(m, "type", "") == "tool" or m.__class__.__name__ == "ToolMessage":
+                        tools_used.append(m.name)
+                
+                if len(response["messages"]) > 0:
+                    content = response["messages"][-1].content
+                else:
+                    content = ""
             else:
                 content = ""
         else:
             content = f"[{agent_id}] Simulated response for: {query} with context: {context_str}"
+            tools_used = []
             
-        return {"agent_responses": {agent_id: content}}
+        return {"agent_responses": {agent_id: content}, "tools_used": tools_used}
     return agent_node
 
 # 5. Combinator Node
@@ -149,5 +152,8 @@ workflow.add_conditional_edges("coordinator", route_to_agents)
 
 workflow.add_edge("combinator", END)
 
-# Compile the graph
-app = workflow.compile()
+from langgraph.checkpoint.memory import MemorySaver
+
+# Compile the graph with an in-memory checkpointer for multi-turn state
+memory_saver = MemorySaver()
+app = workflow.compile(checkpointer=memory_saver)

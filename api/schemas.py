@@ -5,6 +5,7 @@ class QueryRequest(BaseModel):
     user_id: str = Field(..., description="Unique ID of the user submitting the query")
     user_role: str = Field(..., description="Role of the user (e.g. 'Loco Pilot', 'Strategy Director')")
     user_input: str = Field(..., description="The query string or instruction")
+    thread_id: Optional[str] = Field(None, description="Optional ID of the conversation thread")
 
 class QueryResponse(BaseModel):
     final_response: str = Field(..., description="The synthesized output from the AI agents")

@@ -40,7 +40,11 @@ async def submit_query(request: QueryRequest, background_tasks: BackgroundTasks)
     }
     
     try:
-        final_state = await graph_engine.ainvoke(initial_state)
+        import uuid
+        thread_id = request.thread_id if request.thread_id else str(uuid.uuid4())
+        config = {"configurable": {"thread_id": thread_id}}
+        
+        final_state = await graph_engine.ainvoke(initial_state, config)
         
         # Trigger the fragmentor Write Policy in the background
         background_tasks.add_task(process_and_store_memory, final_state)

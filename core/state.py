@@ -25,6 +25,7 @@ class GraphState(TypedDict):
     authorized_agents: List[str]
     selected_agents: List[str]
     agent_responses: Annotated[Dict[str, str], merge_dicts]
+    tools_used: Annotated[List[str], list.__add__]
     
     # Final Output
     final_response: Optional[str]
