@@ -17,14 +17,14 @@ DATASET = [
         "user_id": "u_loco_01",
         "user_role": "Loco Pilot",
         "query": "What are the troubleshooting steps for LHB pneumatic brake failure on train 12951?",
-        "expected_agent": "diagnostics_agent",
+        "expected_agent": "loco_agent",
         "expected_knowledge": "Must mention isolating the brake cylinder, checking FIBA, and BP pressure."
     },
     {
         "user_id": "u_station_01",
         "user_role": "Station Master",
         "query": "Is train 12951 running late?",
-        "expected_agent": "operations_agent",
+        "expected_agent": "control_agent",
         "expected_knowledge": "Must mention schedule check or COA status."
     }
 ]
@@ -99,9 +99,9 @@ async def setup_test_data():
         # Clear existing test grants to prevent duplicate errors
         await session.execute(text("DELETE FROM user_agent_grants WHERE user_id IN ('u_loco_01', 'u_station_01')"))
         
-        # Inject mock grants for evaluation
-        session.add(UserAgentGrant(user_id="u_loco_01", agent_id="diagnostics_agent"))
-        session.add(UserAgentGrant(user_id="u_station_01", agent_id="operations_agent"))
+        # Inject mock grants for evaluation (canonical agent names)
+        session.add(UserAgentGrant(user_id="u_loco_01", agent_id="loco_agent"))
+        session.add(UserAgentGrant(user_id="u_station_01", agent_id="control_agent"))
         await session.commit()
         print("Mock user grants injected into database.")
 

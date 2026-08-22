@@ -19,7 +19,7 @@ def generate_dataset():
             "user_id": f"u_station_01",
             "user_role": "Station Master",
             "query": f"Is train {1000 + i} running late?",
-            "expected_agent": "operations_agent",
+            "expected_agent": "control_agent",
             "type": "unique"
         })
     # 25 Identical queries by the same user (Should use PRIVATE memory, NO tools)
@@ -28,7 +28,7 @@ def generate_dataset():
             "user_id": f"u_station_01",
             "user_role": "Station Master",
             "query": f"Is train 1000 running late?",
-            "expected_agent": "operations_agent",
+            "expected_agent": "control_agent",
             "type": "identical_private"
         })
     # 25 Identical queries by a DIFFERENT user (Should use SHARED memory, NO tools)
@@ -37,7 +37,7 @@ def generate_dataset():
             "user_id": f"u_station_02",
             "user_role": "Station Master",
             "query": f"Is train 1000 running late?",
-            "expected_agent": "operations_agent",
+            "expected_agent": "control_agent",
             "type": "identical_shared"
         })
     return queries
@@ -91,8 +91,8 @@ async def setup_test_data():
     async with AsyncSessionLocal() as session:
         from sqlalchemy import text
         await session.execute(text("DELETE FROM user_agent_grants WHERE user_id IN ('u_station_01', 'u_station_02')"))
-        session.add(UserAgentGrant(user_id="u_station_01", agent_id="operations_agent"))
-        session.add(UserAgentGrant(user_id="u_station_02", agent_id="operations_agent"))
+        session.add(UserAgentGrant(user_id="u_station_01", agent_id="control_agent"))
+        session.add(UserAgentGrant(user_id="u_station_02", agent_id="control_agent"))
         await session.commit()
         print("Mock user grants injected into database.")
 
@@ -119,7 +119,7 @@ async def main():
                 req_contents = kwargs.get("contents", "")
                 res = MockResponse()
                 if "select the strictly necessary agents" in req_contents:
-                    res.text = '{"selected_agents": ["operations_agent"]}'
+                    res.text = '{"selected_agents": ["control_agent"]}'
                 else:
                     # Memory extraction
                     res.text = '[COA API] Train 1000 running 15 minutes late'
