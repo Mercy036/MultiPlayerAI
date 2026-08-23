@@ -49,7 +49,8 @@ def test_gar_decision_agent_tools():
 
 def test_agent_topology_loaded_from_json():
     """Verify AGENT_TOPOLOGY was populated from access_graph.json, not hardcoded."""
-    assert len(AGENT_TOPOLOGY) == 4
+    # The access graph may include more agents (merged updates). Ensure at least the core 4 agents are present.
+    assert len(AGENT_TOPOLOGY) >= 4
     for agent_id in ["loco_agent", "control_agent", "maintenance_agent", "decision_agent"]:
         assert agent_id in AGENT_TOPOLOGY
         assert "system_prompt" in AGENT_TOPOLOGY[agent_id]
