@@ -12,6 +12,16 @@ import re
 
 logger = logging.getLogger(__name__)
 
+# Load available roles from config/access_graph.json so users must pick a valid railway role before joining
+from pathlib import Path
+try:
+    _access_graph_path = Path(__file__).resolve().parents[1] / "config" / "access_graph.json"
+    with open(_access_graph_path, 'r', encoding='utf-8') as _f:
+        _access_graph = json.load(_f)
+        AVAILABLE_ROLES = set(_access_graph.get("roles", {}).keys())
+except Exception:
+    AVAILABLE_ROLES = set()
+
 # Canonical Tool Execution Registry on Backend
 BACKEND_TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
     "gemini-ai": {
@@ -375,6 +385,19 @@ class ConnectionManager:
 
     async def connect(self, websocket: WebSocket, room_id: str, user_info: Dict[str, Any]):
         await websocket.accept()
+        # Require a valid railway role (designbitin) before allowing entry
+        role = user_info.get("role")
+        if not role or role not in AVAILABLE_ROLES:
+            # Inform client that a role selection is required and provide available roles
+            await websocket.send_json({
+                "type": "ROLE_REQUIRED",
+                "message": "You must select a valid railway role (designbitin) before joining the room.",
+                "available_roles": sorted(list(AVAILABLE_ROLES))
+            })
+            # Close the connection to prevent further interaction until role is chosen
+            await websocket.close()
+            return
+
         if room_id not in self.active_rooms:
             self.active_rooms[room_id] = []
         self.active_rooms[room_id].append(websocket)
