@@ -25,8 +25,26 @@ if "sslmode" in _qs or "channel_binding" in _qs:
 _new_query = urlencode(_qs)
 DATABASE_URL = urlunsplit((_parsed.scheme, _parsed.netloc, _parsed.path, _new_query, _parsed.fragment))
 
-engine = create_async_engine(DATABASE_URL, echo=False, connect_args=_connect_args if _connect_args else None)
-AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+# Lazily create engine and sessionmaker so they are bound to the active event loop when first used.
+engine = None
+_session_maker = None
+
+def _ensure_engine_and_session():
+    """Create engine and sessionmaker on first access, avoiding event-loop mismatch in tests."""
+    global engine, _session_maker
+    if _session_maker is None:
+        # create engine now
+        engine = create_async_engine(DATABASE_URL, echo=False, connect_args=_connect_args if _connect_args else None)
+        _session_maker = async_sessionmaker(engine, expire_on_commit=False)
+    return engine, _session_maker
+
+# Provide a callable factory compatible with 'async with AsyncSessionLocal() as session:'
+class AsyncSessionFactory:
+    def __call__(self, *args, **kwargs):
+        _ensure_engine_and_session()
+        return _session_maker(*args, **kwargs)
+
+AsyncSessionLocal = AsyncSessionFactory()
 
 async def init_db():
     """Initializes the database, creating all tables and ensuring pgvector extension exists."""
