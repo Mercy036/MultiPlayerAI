@@ -44,7 +44,7 @@ def load_settings() -> Settings:
             data = json.load(f)
             flat_data = {
                 "primary_model_provider": data.get("llm", {}).get("primary", {}).get("provider", "google_genai"),
-                "primary_model_name": data.get("llm", {}).get("primary", {}).get("model_name", "gemini-2.5-flash"),
+                "primary_model_name": data.get("llm", {}).get("primary", {}).get("model_name", "gemini-3.6-flash"),
                 "primary_model_temperature": data.get("llm", {}).get("primary", {}).get("temperature", 0.0),
                 "fallback_model_provider": data.get("llm", {}).get("fallback", {}).get("provider", "groq"),
                 "fallback_model_name": data.get("llm", {}).get("fallback", {}).get("model_name", "llama3-70b-8192"),
@@ -57,12 +57,3 @@ def load_settings() -> Settings:
 
 # Global settings instance
 settings = load_settings()
-
-# Activate LangSmith tracing by pushing into os.environ
-# LangChain auto-detects these environment variables for trace instrumentation
-if settings.langchain_tracing_v2:
-    os.environ["LANGCHAIN_TRACING_V2"] = "true"
-    if settings.langchain_api_key:
-        os.environ["LANGCHAIN_API_KEY"] = settings.langchain_api_key
-    if settings.langchain_project:
-        os.environ["LANGCHAIN_PROJECT"] = settings.langchain_project
