@@ -18,12 +18,11 @@ logger = logging.getLogger(__name__)
 # Default user-to-role mapping for demo seeding
 # In production, these would come from an IAM/directory service
 DEFAULT_USER_ROLE_MAP = {
-    "loco_pilot": "lp_001",
-    "train_manager": "tm_001",
-    "section_controller": "sc_001",
-    "station_master": "sm_001",
-    "cw_txr": "cw_001",
-    "strategy_director": "sd_001"
+    "engineering_planner": "ep_001",
+    "s_t_planner": "stp_001",
+    "traction_planner": "tp_001",
+    "control_officer": "co_001",
+    "master_block_planner": "mbp_001"
 }
 
 

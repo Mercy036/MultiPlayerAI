@@ -1,5 +1,11 @@
 from langchain_core.tools import tool
 
+from core.resources.engineering.tools import get_track_defects, get_overdue_track_maintenance, get_track_layout
+from core.resources.signalling.tools import get_signal_failures, get_cable_testing_schedule, get_interlocking_plans
+from core.resources.traction.tools import get_ohe_defects, get_power_block_requirements, get_substation_maintenance_logs
+from core.resources.control_office.tools import get_corridor_availability, get_goods_forecast, get_working_timetable
+from core.resources.planning.tools import prioritize_maintenance_tasks, optimize_block_schedule, generate_plan
+
 @tool
 def get_kavach_telemetry(train_id: str) -> str:
     """Retrieves real-time SIL-4 certified data stream for a specific train."""
@@ -36,6 +42,31 @@ TOOL_REGISTRY = {
     "get_coa_status": get_coa_status,
     "get_cms_crew_info": get_cms_crew_info,
     "query_cmm_registry": query_cmm_registry,
-    "get_rtis_tracking": get_rtis_tracking
+    "get_rtis_tracking": get_rtis_tracking,
+
+    # Engineering / TMS
+    "get_track_defects": get_track_defects,
+    "get_overdue_track_maintenance": get_overdue_track_maintenance,
+    "get_track_layout": get_track_layout,
+    
+    # Signalling / SMMS
+    "get_signal_failures": get_signal_failures,
+    "get_cable_testing_schedule": get_cable_testing_schedule,
+    "get_interlocking_plans": get_interlocking_plans,
+    
+    # Traction / TDMS
+    "get_ohe_defects": get_ohe_defects,
+    "get_power_block_requirements": get_power_block_requirements,
+    "get_substation_maintenance_logs": get_substation_maintenance_logs,
+    
+    # Control Office / COA
+    "get_corridor_availability": get_corridor_availability,
+    "get_goods_forecast": get_goods_forecast,
+    "get_working_timetable": get_working_timetable,
+    
+    # Planning
+    "prioritize_maintenance_tasks": prioritize_maintenance_tasks,
+    "optimize_block_schedule": optimize_block_schedule,
+    "generate_plan": generate_plan
 }
 

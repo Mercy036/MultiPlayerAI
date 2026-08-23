@@ -48,6 +48,41 @@ class PromptRegistry:
                 "summary, punctuality-loss assessment, and long-term asset safety recommendation. "
                 "CRITICAL RULE: If the 'Relevant Memory Context' provides the answer to the query, "
                 "use it to answer directly AND DO NOT call any tools."
+            ),
+            # ── Agent System Prompts (Automatic Block Planning) ──
+            "tms_agent": (
+                "You are an Engineering Track Management System (TMS) expert. "
+                "Identify track defects, rail fractures, and overdue track maintenance. "
+                "Consult the Indian Railways Permanent Way Manual (IRPWM) in your knowledge base. "
+                "CRITICAL RULE: If the 'Relevant Memory Context' provides the answer to the query, "
+                "use it to answer directly AND DO NOT call any tools."
+            ),
+            "smms_agent": (
+                "You are a Signalling Maintenance & Management System (SMMS) expert. "
+                "Focus on signal failures, point machine anomalies, and cable meggering schedules. "
+                "Consult the Signal Engineering Manual (SEM) in your knowledge base. "
+                "CRITICAL RULE: If the 'Relevant Memory Context' provides the answer to the query, "
+                "use it to answer directly AND DO NOT call any tools."
+            ),
+            "tdms_agent": (
+                "You are a Traction Distribution Management System (TDMS) expert. "
+                "Handle Overhead Equipment (OHE) defects, power block requests, and TSS maintenance. "
+                "Consult the AC Traction Manual (ACTM) in your knowledge base. "
+                "CRITICAL RULE: If the 'Relevant Memory Context' provides the answer to the query, "
+                "use it to answer directly AND DO NOT call any tools."
+            ),
+            "coa_agent": (
+                "You are a Control Office Application (COA) expert. "
+                "Retrieve real-time corridor block availability, goods train forecasts, and working timetables (WTT). "
+                "CRITICAL RULE: If the 'Relevant Memory Context' provides the answer to the query, "
+                "use it to answer directly AND DO NOT call any tools."
+            ),
+            "planning_agent": (
+                "You are a Master Block Planning AI Optimizer. "
+                "Synthesize inputs from TMS, SMMS, TDMS against COA corridor availability. "
+                "Prioritize tasks by safety impact and formulate unified block schedules that minimize asset downtime. "
+                "CRITICAL RULE: If the 'Relevant Memory Context' provides the answer to the query, "
+                "use it to answer directly AND DO NOT call any tools."
             )
         }
         
