@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, Roboto_Mono } from "next/font/google";
 import "./globals.css";
 import { ChatProvider } from "../contexts/ChatContext";
+import { Sidebar } from "../components/Sidebar";
 
 const googleSans = Plus_Jakarta_Sans({
   variable: "--font-google-sans",
@@ -40,11 +41,14 @@ export default function RootLayout({
         />
       </head>
       <body 
-        className="h-screen overflow-hidden bg-[#131314] text-[#e3e3e3] selection:bg-[#8ab4f8] selection:text-[#131314] font-sans"
+        className="h-screen overflow-hidden bg-[var(--google-bg)] text-[var(--google-text-primary)] selection:bg-[var(--google-blue)] selection:text-[#131314] font-sans"
         suppressHydrationWarning
       >
         <ChatProvider>
-          {children}
+          <Sidebar />
+          <main className="pl-64 h-full w-full">
+            {children}
+          </main>
         </ChatProvider>
       </body>
     </html>

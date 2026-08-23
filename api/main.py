@@ -33,12 +33,14 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str):
     user_name = websocket.query_params.get("name", "User")
     user_role = websocket.query_params.get("role", "viewer")
     role_label = websocket.query_params.get("role_label", "Viewer")
+    template = websocket.query_params.get("template", "")
 
     user_info = {
         "user_id": user_id,
         "name": user_name,
         "role": user_role,
-        "role_label": role_label
+        "role_label": role_label,
+        "template": template
     }
 
     await ws_manager.connect(websocket, room_id, user_info)
@@ -110,6 +112,61 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str):
                         "new_role": new_role,
                         "new_role_label": new_role_label,
                         "participants": list(room["participants"].values())
+                    })
+
+            elif event_type == "APPROVE_USER":
+                # Admin approves a waiting user with a role
+                room = ROOM_STORE.get(room_id)
+                target_user_id = data.get("target_user_id")
+                granted_role = data.get("role", "viewer")
+                granted_role_label = data.get("role_label", "Viewer")
+
+                if room and target_user_id in room.get("waiting_room", {}):
+                    waiting_user = room["waiting_room"].pop(target_user_id)
+                    room["participants"][target_user_id] = {
+                        "user_id": target_user_id,
+                        "name": waiting_user.get("name", "User"),
+                        "role": granted_role,
+                        "role_label": granted_role_label,
+                        "online": True,
+                        "connected_at": datetime.now().strftime("%H:%M:%S")
+                    }
+                    # Notify the approved user
+                    for ws, info in ws_manager.socket_user_map.items():
+                        if info.get("user_id") == target_user_id:
+                            await ws.send_json({
+                                "type": "ACCESS_GRANTED",
+                                "role": granted_role,
+                                "role_label": granted_role_label,
+                                "incident": room,
+                                "participants": list(room["participants"].values())
+                            })
+                    # Broadcast updated state to all
+                    await ws_manager.broadcast(room_id, {
+                        "type": "PARTICIPANT_JOINED",
+                        "participant": room["participants"][target_user_id],
+                        "participants": list(room["participants"].values()),
+                        "timestamp": datetime.now().strftime("%H:%M:%S")
+                    })
+                    await ws_manager.broadcast(room_id, {
+                        "type": "WAITING_USERS_UPDATE",
+                        "waiting_users": list(room["waiting_room"].values())
+                    })
+
+            elif event_type == "DENY_USER":
+                # Admin denies a waiting user
+                room = ROOM_STORE.get(room_id)
+                target_user_id = data.get("target_user_id")
+
+                if room and target_user_id in room.get("waiting_room", {}):
+                    room["waiting_room"].pop(target_user_id)
+                    # Notify the denied user
+                    for ws, info in ws_manager.socket_user_map.items():
+                        if info.get("user_id") == target_user_id:
+                            await ws.send_json({"type": "ACCESS_DENIED"})
+                    await ws_manager.broadcast(room_id, {
+                        "type": "WAITING_USERS_UPDATE",
+                        "waiting_users": list(room["waiting_room"].values())
                     })
 
     except WebSocketDisconnect:
