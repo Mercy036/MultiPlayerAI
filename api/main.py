@@ -4,11 +4,23 @@ from contextlib import asynccontextmanager
 import asyncio
 from datetime import datetime
 
+from core.db import init_db, AsyncSessionLocal
+from core.memory_service import memory_service
+from core.graph import app as graph_engine
+from core.seed import seed_access_graph
+from api.schemas import QueryRequest, QueryResponse, GrantRequest, TransferRequest
+from core.models import UserAgentGrant
+from sqlalchemy.future import select
+from sqlalchemy import delete, update
+
 from api.websocket import ws_manager, ROOM_STORE, process_ai_reasoning
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Setup can go here
+    # Initialize DB (creates tables and vector extension if they don't exist)
+    await init_db()
+    # Seed access graph for demo/prototyping
+    await seed_access_graph()
     yield
 
 app = FastAPI(
@@ -121,3 +133,80 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str):
 @app.get("/api/v1/health")
 async def health_check():
     return {"status": "ok"}
+
+@app.get("/api/v1/memory/{user_id}")
+async def get_user_memory(user_id: str):
+    """
+    Retrieves chronological memory fragments for a given user.
+    """
+    try:
+        async with AsyncSessionLocal() as session:
+            results = await memory_service.read_user_memory(
+                session, user_id=user_id, agent_id="system", query="*", top_k=10
+            )
+            return {"user_id": user_id, "memories": results}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/v1/graph/grant")
+async def grant_access(req: GrantRequest):
+    """Grant a user access to a specific agent (G_UA mutation)."""
+    async with AsyncSessionLocal() as session:
+        # Check if active grant already exists
+        result = await session.execute(
+            select(UserAgentGrant).filter_by(
+                user_id=req.user_id, agent_id=req.agent_id
+            ).filter(UserAgentGrant.revoked_at.is_(None))
+        )
+        if result.scalar_one_or_none():
+            return {"status": "Already granted"}
+            
+        grant = UserAgentGrant(user_id=req.user_id, agent_id=req.agent_id)
+        session.add(grant)
+        await session.commit()
+    return {"status": "Granted", "user_id": req.user_id, "agent_id": req.agent_id}
+
+@app.post("/api/v1/graph/revoke")
+async def revoke_access(req: GrantRequest):
+    """Revoke a user's access to a specific agent (G_UA mutation). Soft-delete via revoked_at."""
+    async with AsyncSessionLocal() as session:
+        # Soft-revoke: set revoked_at timestamp instead of hard delete
+        await session.execute(
+            update(UserAgentGrant).where(
+                UserAgentGrant.user_id == req.user_id,
+                UserAgentGrant.agent_id == req.agent_id,
+                UserAgentGrant.revoked_at.is_(None)
+            ).values(revoked_at=datetime.utcnow())
+        )
+        await session.commit()
+    return {"status": "Revoked", "user_id": req.user_id, "agent_id": req.agent_id}
+
+@app.post("/api/v1/graph/transfer")
+async def transfer_access(req: TransferRequest):
+    """Transfer access from one user to another (e.g., Relief Pilot scenario). Atomic."""
+    async with AsyncSessionLocal() as session:
+        # Soft-revoke from original user
+        await session.execute(
+            update(UserAgentGrant).where(
+                UserAgentGrant.user_id == req.from_user_id,
+                UserAgentGrant.agent_id == req.agent_id,
+                UserAgentGrant.revoked_at.is_(None)
+            ).values(revoked_at=datetime.utcnow())
+        )
+        # Grant to new user (check idempotency)
+        result = await session.execute(
+            select(UserAgentGrant).filter_by(
+                user_id=req.to_user_id, agent_id=req.agent_id
+            ).filter(UserAgentGrant.revoked_at.is_(None))
+        )
+        if not result.scalar_one_or_none():
+            grant = UserAgentGrant(user_id=req.to_user_id, agent_id=req.agent_id)
+            session.add(grant)
+        # Single commit = atomic transfer
+        await session.commit()
+    return {
+        "status": "Transferred", 
+        "from_user_id": req.from_user_id, 
+        "to_user_id": req.to_user_id, 
+        "agent_id": req.agent_id
+    }
