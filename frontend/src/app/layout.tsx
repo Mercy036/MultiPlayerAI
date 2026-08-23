@@ -1,24 +1,23 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Plus_Jakarta_Sans, Roboto_Mono } from "next/font/google";
 import "./globals.css";
-import { Sidebar } from "../components/Sidebar";
-import { Header } from "../components/Header";
 import { ChatProvider } from "../contexts/ChatContext";
-import { GlobalChatOverlay } from "../components/GlobalChatOverlay";
 
-const inter = Inter({
-  variable: "--font-inter",
+const googleSans = Plus_Jakarta_Sans({
+  variable: "--font-google-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
 });
 
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-jetbrains",
+const googleMono = Roboto_Mono({
+  variable: "--font-google-mono",
   subsets: ["latin"],
+  weight: ["400", "500", "600"],
 });
 
 export const metadata: Metadata = {
-  title: "RAIL-SEC COMMAND Dashboard",
-  description: "Incident Response Unit Command Center",
+  title: "TrustMeBro — Collaborative Multi-Agent AI Workspace",
+  description: "Shareable Real-Time Multi-Room Collaborative AI Workspace (People, Team, Tools, AI)",
 };
 
 export default function RootLayout({
@@ -29,31 +28,23 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased dark`}
+      className={`${googleSans.variable} ${googleMono.variable} h-full antialiased dark`}
       suppressHydrationWarning
     >
       <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Product+Sans:wght@400;700&display=swap"
           rel="stylesheet"
         />
       </head>
       <body 
-        className="flex h-screen overflow-hidden font-body-md text-body-md bg-background text-on-background selection:bg-primary selection:text-on-primary"
+        className="h-screen overflow-hidden bg-[#131314] text-[#e3e3e3] selection:bg-[#8ab4f8] selection:text-[#131314] font-sans"
         suppressHydrationWarning
       >
         <ChatProvider>
-          <Sidebar />
-          <div className="flex-1 ml-64 flex flex-col h-screen relative bg-[#0e0e10]">
-            {/* Subtle Grid Background */}
-            <div className="absolute inset-0 pointer-events-none opacity-20" style={{ backgroundImage: 'radial-gradient(#45464d 1px, transparent 1px)', backgroundSize: '24px 24px' }}></div>
-            
-            <Header />
-            <main className="flex-1 overflow-y-auto p-container-padding lg:p-6 z-10">
-              {children}
-            </main>
-          </div>
-          <GlobalChatOverlay />
+          {children}
         </ChatProvider>
       </body>
     </html>

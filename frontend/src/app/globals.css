@@ -1,167 +1,115 @@
 @import "tailwindcss";
 
-@theme inline {
-  --color-surface: #131315;
-  --color-surface-dim: #131315;
-  --color-surface-bright: #39393b;
-  --color-surface-container-lowest: #0e0e10;
-  --color-surface-container-low: #1b1b1d;
-  --color-surface-container: #1f1f21;
-  --color-surface-container-high: #2a2a2b;
-  --color-surface-container-highest: #353436;
-  --color-on-surface: #e4e2e4;
-  --color-on-surface-variant: #c6c6cd;
-  --color-inverse-surface: #e4e2e4;
-  --color-inverse-on-surface: #303032;
-  --color-outline: #909097;
-  --color-outline-variant: #45464d;
-  --color-surface-tint: #bec6e0;
-  --color-primary: #dae2fd;
-  --color-on-primary: #283044;
-  --color-primary-container: #bec6e0;
-  --color-on-primary-container: #4a5268;
-  --color-inverse-primary: #565e74;
-  --color-secondary: #b9c7e0;
-  --color-on-secondary: #233144;
-  --color-secondary-container: #3c4a5e;
-  --color-on-secondary-container: #abb9d2;
-  --color-tertiary: #d8e2ff;
-  --color-on-tertiary: #002e6a;
-  --color-tertiary-container: #adc6ff;
-  --color-on-tertiary-container: #004fab;
-  --color-error: #ffb4ab;
-  --color-on-error: #690005;
-  --color-error-container: #93000a;
-  --color-on-error-container: #ffdad6;
-  --color-primary-fixed: #dae2fd;
-  --color-primary-fixed-dim: #bec6e0;
-  --color-on-primary-fixed: #131b2e;
-  --color-on-primary-fixed-variant: #3e465c;
-  --color-secondary-fixed: #d5e3fd;
-  --color-secondary-fixed-dim: #b9c7e0;
-  --color-on-secondary-fixed: #0d1c2f;
-  --color-on-secondary-fixed-variant: #3a485c;
-  --color-tertiary-fixed: #d8e2ff;
-  --color-tertiary-fixed-dim: #adc6ff;
-  --color-on-tertiary-fixed: #001a42;
-  --color-on-tertiary-fixed-variant: #004395;
-  --color-background: #131315;
-  --color-on-background: #e4e2e4;
-  --color-surface-variant: #353436;
-  --color-error-critical: #ffb4ab;
-  --color-status-online: #bec6e0;
+@layer base {
+  :root {
+    --font-google-sans: var(--font-google-sans, 'Plus Jakarta Sans', 'Google Sans', Roboto, sans-serif);
+    --font-google-mono: var(--font-google-mono, 'Roboto Mono', monospace);
+    
+    /* Google Material 3 Dark Theme Palette */
+    --google-bg: #131314;
+    --google-surface: #1e1f20;
+    --google-surface-elevated: #28292a;
+    --google-surface-high: #333538;
+    --google-border: #3c4043;
+    --google-border-subtle: #2d2f31;
+    
+    --google-text-primary: #e3e3e3;
+    --google-text-secondary: #c4c7c5;
+    --google-text-muted: #8e918f;
+    
+    /* Google Brand Core */
+    --google-blue: #8ab4f8;
+    --google-blue-container: #1a3b68;
+    --google-blue-primary: #1a73e8;
+    
+    --google-red: #f28b82;
+    --google-red-container: #5c1d1d;
+    
+    --google-yellow: #fdd663;
+    --google-yellow-container: #4d3b00;
+    
+    --google-green: #81c995;
+    --google-green-container: #143d22;
+  }
 
-  --font-inter: var(--font-inter);
-  --font-jetbrains: var(--font-jetbrains);
+  * {
+    border-color: var(--google-border);
+  }
 
-  --text-display-lg: 32px;
-  --text-display-lg--font-weight: 700;
-  --text-display-lg--line-height: 40px;
-  --text-display-lg--letter-spacing: -0.02em;
-
-  --text-headline-md: 20px;
-  --text-headline-md--font-weight: 600;
-  --text-headline-md--line-height: 28px;
-
-  --text-body-md: 16px;
-  --text-body-md--font-weight: 400;
-  --text-body-md--line-height: 24px;
-
-  --text-status-code: 16px;
-  --text-status-code--font-weight: 700;
-  --text-status-code--line-height: 24px;
-  --text-status-code--letter-spacing: 0.05em;
-
-  --text-timestamp: 12px;
-  --text-timestamp--font-weight: 500;
-  --text-timestamp--line-height: 16px;
-  --text-timestamp--letter-spacing: 0.02em;
-
-  --text-label-sm: 12px;
-  --text-label-sm--font-weight: 600;
-  --text-label-sm--line-height: 16px;
-
-  --spacing-unit: 4px;
-  --spacing-stack-gap: 8px;
-  --spacing-grid-gutter: 12px;
-  --spacing-container-padding: 16px;
-  --spacing-touch-target: 44px;
-
-  --radius-sm: 2px;
-  --radius-md: 4px;
-  --radius-lg: 4px;
-  --radius-xl: 4px;
-  --radius-2xl: 4px;
-  --radius-3xl: 4px;
+  body {
+    background-color: var(--google-bg);
+    color: var(--google-text-primary);
+    font-family: var(--font-google-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    letter-spacing: -0.01em;
+  }
 }
 
-:root {
-  --background: #131315;
-  --foreground: #e4e2e4;
+/* Google Material 3 Surface Utilities */
+.google-card {
+  background-color: var(--google-surface);
+  border: 1px solid var(--google-border-subtle);
+  border-radius: 16px;
+  transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+}
+.google-card:hover {
+  border-color: var(--google-border);
+  background-color: var(--google-surface-elevated);
 }
 
-body {
-  background-color: var(--background);
-  color: var(--foreground);
+.google-card-elevated {
+  background-color: var(--google-surface-elevated);
+  border: 1px solid var(--google-border);
+  border-radius: 20px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
 }
 
-.bento-card {
-  background-color: var(--color-surface-container-low);
-  border: 1px solid var(--color-outline-variant);
-  border-radius: 4px;
+.google-input {
+  background-color: var(--google-surface-elevated);
+  border: 1px solid var(--google-border);
+  border-radius: 24px;
+  color: var(--google-text-primary);
+  transition: all 0.2s ease;
 }
-.critical-border {
-  border-left: 4px solid var(--color-error);
-}
-.btn-primary {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
-.node {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: var(--color-surface-container-highest);
-  border: 2px solid var(--color-outline);
-  z-index: 2;
-  position: relative;
-}
-.node.role { border-color: var(--color-primary-container); }
-.node.agent { border-color: var(--color-tertiary-container); }
-.node.resource { border-color: var(--color-secondary); }
-
-.edge-svg {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-  pointer-events: none;
-}
-.edge-path {
-  stroke: var(--color-outline-variant);
-  stroke-width: 2;
-  fill: none;
-}
-.edge-path.active {
-  stroke: var(--color-primary);
-  stroke-width: 2;
+.google-input:focus {
+  border-color: var(--google-blue);
+  box-shadow: 0 0 0 2px rgba(138, 180, 248, 0.2);
+  outline: none;
 }
 
-.status-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+.google-pill {
+  border-radius: 9999px;
+  transition: all 0.15s ease;
+}
 
-/* Scrollbar styles for industrial feel */
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: var(--color-surface); }
-::-webkit-scrollbar-thumb { background: var(--color-outline-variant); border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: var(--color-outline); }
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Google Gemini Gradient Text */
+.gemini-gradient-text {
+  background: linear-gradient(135deg, #8ab4f8 0%, #c58af9 50%, #f28b82 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.gemini-gradient-bg {
+  background: linear-gradient(135deg, #1a73e8 0%, #8430ce 50%, #ea4335 100%);
+}
+
+/* Custom Google Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #3c4043;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #5f6368;
+}
+
+.font-mono-tabular {
+  font-family: var(--font-google-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
