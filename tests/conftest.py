@@ -1,5 +1,14 @@
+import sys
+import asyncio
 import pytest
 from unittest.mock import patch, MagicMock, AsyncMock
+
+# On Windows, prefer the SelectorEventLoopPolicy for asyncpg compatibility
+if sys.platform.startswith("win"):
+    try:
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    except Exception:
+        pass
 
 # Mock Google GenAI embeddings so tests run offline (no API key needed)
 @pytest.fixture(autouse=True)
