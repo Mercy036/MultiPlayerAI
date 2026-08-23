@@ -8,19 +8,8 @@ from datetime import datetime
 from typing import Dict, List, Any, Optional
 from fastapi import WebSocket, WebSocketDisconnect
 import logging
-import re
 
 logger = logging.getLogger(__name__)
-
-# Load available roles from config/access_graph.json so users must pick a valid railway role before joining
-from pathlib import Path
-try:
-    _access_graph_path = Path(__file__).resolve().parents[1] / "config" / "access_graph.json"
-    with open(_access_graph_path, 'r', encoding='utf-8') as _f:
-        _access_graph = json.load(_f)
-        AVAILABLE_ROLES = set(_access_graph.get("roles", {}).keys())
-except Exception:
-    AVAILABLE_ROLES = set()
 
 # Canonical Tool Execution Registry on Backend
 BACKEND_TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
@@ -385,19 +374,6 @@ class ConnectionManager:
 
     async def connect(self, websocket: WebSocket, room_id: str, user_info: Dict[str, Any]):
         await websocket.accept()
-        # Require a valid railway role (designbitin) before allowing entry
-        role = user_info.get("role")
-        if not role or role not in AVAILABLE_ROLES:
-            # Inform client that a role selection is required and provide available roles
-            await websocket.send_json({
-                "type": "ROLE_REQUIRED",
-                "message": "You must select a valid railway role (designbitin) before joining the room.",
-                "available_roles": sorted(list(AVAILABLE_ROLES))
-            })
-            # Close the connection to prevent further interaction until role is chosen
-            await websocket.close()
-            return
-
         if room_id not in self.active_rooms:
             self.active_rooms[room_id] = []
         self.active_rooms[room_id].append(websocket)
@@ -576,210 +552,196 @@ async def generate_gemini_ai_response(
     transcript: str,
     tool_cards: List[Dict[str, Any]]
 ) -> str:
-    """Generate a context-aware AI response without exposing raw Markdown/MDX."""
+    """Generate a context-aware AI response using Gemini with a clean-text fallback."""
 
-    def clean_ai_response(text: str) -> str:
-        """Convert common Markdown/MDX formatting into clean chat text."""
-        if not text:
-            return ""
-
-        text = text.replace("```markdown", "").replace("```md", "")
-        text = text.replace("```text", "").replace("```", "")
-
-        # Remove heading markers while keeping the heading text.
-        text = re.sub(r"^\s{0,3}#{1,6}\s+", "", text, flags=re.MULTILINE)
-
-        # Convert Markdown bullets into readable Unicode bullets.
-        text = re.sub(r"^\s*[-*+]\s+", "• ", text, flags=re.MULTILINE)
-
-        # Remove bold/italic/strikethrough markers.
-        text = re.sub(r"(\*\*|__)(.*?)\1", r"\2", text, flags=re.DOTALL)
-        text = re.sub(r"(?<!\*)\*(?!\s)(.*?)(?<!\s)\*(?!\*)", r"\1", text)
-        text = re.sub(r"(?<!_)_(?!\s)(.*?)(?<!\s)_(?!_)", r"\1", text)
-        text = re.sub(r"~~(.*?)~~", r"\1", text, flags=re.DOTALL)
-
-        # Convert Markdown inline code to plain text.
-        text = re.sub(r"`([^`]+)`", r"\1", text)
-
-        # Remove accidental HTML/MDX tags while preserving their text content.
-        text = re.sub(r"</?(?:[A-Za-z][^>]*)>", "", text)
-
-        # Clean excessive whitespace without destroying paragraph structure.
-        text = re.sub(r"[ \t]+\n", "\n", text)
-        text = re.sub(r"\n{3,}", "\n\n", text)
-
-        return text.strip()
-
-    # Format tool outputs if any were executed.
+    # Format executed tool outputs for the model.
     tool_outputs_context = ""
     if tool_cards:
         tool_outputs_context = "\n--- EXECUTED OPERATIONAL TOOLS & REAL-TIME DATA ---\n"
         for tc in tool_cards:
-            tool_outputs_context += f"[{tc['header']} ({tc['badge']})]\n"
-            for k, v in tc.get("details", {}).items():
-                tool_outputs_context += f"- {k}: {v}\n"
-            tool_outputs_context += f"Summary: {tc['summary']}\n\n"
+            tool_outputs_context += f"[{tc.get('header', 'Tool')} ({tc.get('badge', 'RESULT')})]\n"
+            for key, value in tc.get("details", {}).items():
+                tool_outputs_context += f"{key}: {value}\n"
+            tool_outputs_context += f"Summary: {tc.get('summary', '')}\n\n"
 
+    # Try Gemini first.
     try:
         from core.config import settings
         from google import genai
 
-        client = None
         if settings.google_api_key:
             client = genai.Client(api_key=settings.google_api_key)
 
-        if client:
             prompt = f"""
-You are an expert AI operational assistant integrated into a live railway/logistics operations command workspace.
+You are an expert AI operational assistant inside a collaborative railway and logistics operations workspace.
 
-You collaborate with human operators who have different roles such as Admin, Engineers, Controllers, and Field Officers.
+You work with operators such as administrators, engineers, controllers, maintenance teams and field officers.
 
---- ROOM CHAT HISTORY & TRANSCRIPT ---
+ROOM CHAT HISTORY:
 {transcript}
 
+EXECUTED OPERATIONAL TOOLS:
 {tool_outputs_context}
---- CURRENT MESSAGE ---
-Current Speaker: {user_name} ({role_label})
-User Role ID: {user_role}
-Message/Query: {query}
+
+CURRENT MESSAGE:
+Speaker: {user_name}
+Role: {role_label}
+Role ID: {user_role}
+Message: {query}
 
 RESPONSE REQUIREMENTS:
-1. Address the user's specific query directly and professionally.
-2. Use the room conversation as context. Never assume context from another room.
-3. If operational tools were executed above, synthesize their data into the response and reference specific values, recommendations, and implications.
-4. Return clean, structured content that is easy for the chat UI to display.
-5. IMPORTANT: Do NOT use Markdown or MDX syntax. Do not use **bold**, ## headings, ### headings, Markdown tables, backticks, code fences, or Markdown bullet syntax.
-6. Use simple semantic sections with plain-text headings followed by normal paragraphs or Unicode bullet points when a list is necessary.
-7. For maintenance/block planning, reference specific block slots, departments, tasks, conflicts, constraints, and downtime savings.
-8. For failure analysis, include the failure, severity, evidence, probable cause, impact, and recommended action when relevant.
-9. For logistics/NER contexts, reference specific routes, risk percentages, vehicle/convoy details, delays, and recommended actions when relevant.
-10. Be concise, authoritative, collaborative, and actionable. Maximum 4 short sections unless more detail is genuinely necessary.
+1. Answer the current question directly using the room context.
+2. Treat the supplied room history as the context for this room only. Never invent context from another room.
+3. If operational tools were executed, synthesize their actual results and use the supplied values.
+4. Return clean plain text only. Do NOT use Markdown or MDX syntax.
+5. Never output characters used for Markdown formatting such as **, ##, ###, ``` or Markdown bullet prefixes.
+6. Use simple section labels in uppercase when structure is useful, for example:
+   SUMMARY
+   KEY FINDINGS
+   RECOMMENDATION
+   NEXT ACTIONS
+7. Put each section on its own line and separate sections with a blank line.
+8. For schedules, plans and comparisons, use simple readable rows such as:
+   TIME | DEPARTMENT | TASK | IMPACT
+9. For failure analysis, include the failure, severity, evidence, probable cause, impact and recommended action when relevant.
+10. For maintenance planning, include task criticality, departments, block windows, conflicts, constraints and downtime impact when relevant.
+11. For logistics, include routes, risks, delays, vehicle/supply status and recommended actions when relevant.
+12. Be concise, operational and actionable.
 """
 
-            resp = await client.aio.models.generate_content(
+            response = await client.aio.models.generate_content(
                 model=settings.primary_model_name or "gemini-2.5-flash",
-                contents=prompt
+                contents=prompt,
             )
 
-            if resp and resp.text:
-                return clean_ai_response(resp.text)
+            if response and response.text:
+                return response.text.strip()
 
-    except Exception as e:
+    except Exception as exc:
         logger.warning(
-            f"Google GenAI call failed or key absent ({e}), using fallback engine."
+            "Google GenAI call failed or API key is unavailable (%s); using fallback engine.",
+            exc,
         )
 
-    # High-Fidelity Fallback AI response generator.
+    # High-fidelity deterministic fallback.
     q_lower = query.lower()
 
-    # If any tools were run, synthesize their results in the response.
     if tool_cards:
         tc = tool_cards[0]
-        t_id = tc.get("tool_id")
+        tool_id = tc.get("tool_id")
 
-        if t_id == "ner-status":
-            return clean_ai_response(
-                "Regional Connectivity Status\n\n"
-                "NH-10 (Siliguri-Gangtok) is currently blocked due to the active landslide at Likhu Bhir. "
-                "NH-54 and Bogibeel Bridge access are operational, while NH-2 toward Imphal has restricted single-lane movement.\n\n"
-                "Next Action\n"
-                "Query @ner-alternate-routes to identify a suitable bypass for the NH-10 blockage."
-            )
-
-        elif t_id == "ner-predict-disruption":
-            return clean_ai_response(
-                "Disruption Risk Prediction\n\n"
-                "NH-10 Likhu Bhir has an 88% landslide risk over the next 24 hours because of forecast rainfall above 80 mm. "
-                "The Barak river basin near Silchar has a 70% flood risk.\n\n"
-                "Recommended Action\n"
-                "Delay non-essential shipments on the affected corridors and evaluate alternate routes."
+        if tool_id == "ner-status":
+            return (
+                "REGIONAL CONNECTIVITY STATUS\n\n"
+                "NH-10 (Siliguri-Gangtok): BLOCKED due to the active landslide at Likhu Bhir.\n"
+                "NH-2 (Guwahati-Imphal): RESTRICTED to single-lane movement.\n"
+                "NH-54 (Silchar-Aizawl): OPERATIONAL with sluggish traffic.\n"
+                "Bogibeel Bridge Access: CLEAR.\n"
+                "NH-15 (Tezpur-Lakhimpur): CLEAR.\n\n"
+                "NEXT ACTION\n"
+                "Use the route-intelligence agent to evaluate alternate routes around NH-10."
             )
 
-        elif t_id == "ner-alternate-routes":
-            return clean_ai_response(
-                "Alternate Route Analysis\n\n"
-                "Route A via Lava-Algarah-Melli is open and adds approximately 90 minutes, but it is restricted to light vehicles. "
-                "Route B via Darjeeling is suitable for heavier cargo but currently has heavier congestion and an estimated 150-minute delay.\n\n"
-                "Recommendation\n"
-                "Use Route A for light utility vehicles and Route B for heavier cargo where required."
+        if tool_id == "ner-predict-disruption":
+            return (
+                "DISRUPTION RISK\n\n"
+                "NH-10 Likhu Bhir: 88% landslide risk due to forecast heavy rainfall above 80 mm.\n"
+                "Silchar-Aizawl corridor: 70% flood risk as the Barak river rises.\n"
+                "Imphal-Moreh Road: 25% slippage risk.\n\n"
+                "RECOMMENDATION\n"
+                "Proactively reroute or delay non-essential shipments on the high-risk corridors."
             )
 
-        elif t_id == "ner-fleet-gps":
-            return clean_ai_response(
-                "Fleet GPS Status\n\n"
-                "The critical medicine shipment AS-01-DD-4911 is at Sonapur and moving slowly because of weather conditions. "
-                "Vehicle MZ-02-B-8839 carrying food grains is approaching Mamit and is operational.\n\n"
-                "Recommended Action\n"
-                "Coordinate with the Sonapur field team for the latest road conditions before continuing the medicine shipment."
+        if tool_id == "ner-alternate-routes":
+            return (
+                "ALTERNATE ROUTE ANALYSIS\n\n"
+                "Primary route: NH-10 is CLOSED because of the landslide. Estimated delay: 8 hours.\n"
+                "Route A via Lava-Algarah-Melli: OPEN. Additional travel time: about 90 minutes. Light vehicles only.\n"
+                "Route B via Darjeeling: RESTRICTED. Additional travel time: about 150 minutes. Heavy traffic.\n\n"
+                "RECOMMENDATION\n"
+                "Use Route A for eligible light vehicles and Route B for heavier cargo where permitted."
             )
 
-        elif t_id == "ner-field-report":
-            return clean_ai_response(
-                "Field Incident Report\n\n"
-                "The geo-tagged field report confirms approximately 450 cubic meters of landslide debris at Likhu Bhir and a 12-meter roadway collapse. "
-                "Excavators have been deployed.\n\n"
-                "Operational Impact\n"
-                "Emergency routing plans should account for the active blockage until clearance is confirmed."
+        if tool_id == "ner-fleet-gps":
+            return (
+                "FLEET STATUS\n\n"
+                "AS-01-DD-4911 carrying medicines: Sonapur, moving sluggishly, ETA Gangtok 4 hours.\n"
+                "MZ-02-B-8839 carrying food grains: Aizawl Outer, operational, ETA Mamit 1 hour.\n"
+                "NL-07-C-1102 carrying materials: Dimapur Depot, staged and awaiting clearance.\n\n"
+                "RECOMMENDATION\n"
+                "Coordinate with the Sonapur field team and monitor the medicine convoy for further delay."
             )
 
-        elif t_id == "rail-integrate-defects":
-            return clean_ai_response(
-                "Integrated Maintenance & Defect Status\n\n"
-                "Three concurrent defects were identified near Tundla: overdue USFD testing at KM-142.3, Point 11A joint wear, and OHE contact wire wear. "
-                "The data was correlated across TMS, SMMS, and TDMS.\n\n"
-                "Next Action\n"
-                "Run @rail-criticality-matrix to prioritize the maintenance activities."
+        if tool_id == "ner-field-report":
+            return (
+                "FIELD INCIDENT\n\n"
+                "Location: Likhu Bhir.\n"
+                "Reported debris: approximately 450 cubic metres.\n"
+                "Road collapse width: approximately 12 metres.\n"
+                "Status: Heavy excavator deployed.\n\n"
+                "IMPACT\n"
+                "The incident requires alternate routing while clearance operations continue."
             )
 
-        elif t_id == "rail-criticality-matrix":
-            return clean_ai_response(
-                "Maintenance Criticality Assessment\n\n"
-                "Priority 1: TMS USFD track flaw at KM-142.3 — critical safety risk.\n"
-                "Priority 2: SMMS Point 11A joint replacement — high operational risk.\n"
-                "Priority 3: TDMS OHE contact wire wear — medium risk.\n\n"
-                "Recommendation\n"
-                "Schedule a coordinated block window to address the three maintenance activities together where corridor constraints permit."
+        if tool_id == "rail-integrate-defects":
+            return (
+                "INTEGRATED MAINTENANCE STATUS\n\n"
+                "TMS: Overdue USFD testing at KM-142.3.\n"
+                "SMMS: Point 11A joint replacement required at Tundla.\n"
+                "TDMS: OHE contact wire wear has exceeded the threshold in Section C-D.\n\n"
+                "NEXT ACTION\n"
+                "Run the maintenance criticality analysis to prioritize these defects before generating the coordinated block plan."
             )
 
-        elif t_id == "rail-block-schedule":
-            return clean_ai_response(
-                "Optimized Coordinated Block Schedule\n\n"
-                "Recommended block: Sunday, 10:00–12:00.\n"
-                "Engineering: Track flaw inspection and replacement at KM-142.3.\n"
-                "Signalling: Point 11A joint overhaul and signal testing.\n"
-                "Traction: OHE contact wire adjustment and tensioning.\n\n"
-                "Efficiency Gain\n"
-                "The coordinated plan saves approximately 240 minutes of total track disconnection downtime compared with separate blocks."
+        if tool_id == "rail-criticality-matrix":
+            return (
+                "MAINTENANCE PRIORITIZATION\n\n"
+                "Priority 1: TMS USFD track flaw at KM-142.3 — high safety risk.\n"
+                "Priority 2: SMMS Point 11A joint — high operational risk.\n"
+                "Priority 3: TDMS OHE wear in Section C-D — medium risk.\n\n"
+                "RECOMMENDATION\n"
+                "Use a coordinated block window to address compatible maintenance activities together."
             )
 
-        else:
-            details = "\n".join(
-                f"• {k}: {v}"
-                for k, v in tc.get("details", {}).items()
+        if tool_id == "rail-block-schedule":
+            return (
+                "COORDINATED BLOCK PLAN\n\n"
+                "TIME | Sunday 10:00–12:00\n"
+                "DURATION | 120 minutes\n"
+                "ENGINEERING | USFD joint check and rail replacement at KM-142.3\n"
+                "SIGNALLING | Point 11A joint overhaul and signal testing\n"
+                "TRACTION | OHE contact wire adjustment and tensioning\n\n"
+                "EFFICIENCY\n"
+                "Combining the three activities into one block saves approximately 240 minutes of track disconnection downtime."
             )
-            return clean_ai_response(
-                f"{tc['header']}\n\n"
-                f"Key Details\n"
-                f"{details}\n\n"
-                f"AI Recommendation\n"
-                f"{tc['summary']}"
-            )
+
+        # Generic structured fallback for every other tool.
+        details = tc.get("details", {})
+        detail_lines = "\n".join(
+            f"{key}: {value}" for key, value in details.items()
+        )
+        return (
+            f"{tc.get('header', 'TOOL RESULT')}\n\n"
+            f"KEY DETAILS\n"
+            f"{detail_lines}\n\n"
+            f"RECOMMENDATION\n"
+            f"{tc.get('summary', 'The tool completed successfully.')}"
+        )
 
     # General queries.
     if "summarize" in q_lower or "summary" in q_lower:
-        return clean_ai_response(
-            "Chat Summary\n\n"
-            "This collaborative workspace is managing operational incidents and logistics planning. "
-            "Members are coordinating using integrated tools.\n\n"
-            "Available Tools\n"
-            "Use @ner-status, @rail-integrate-defects, @rail-block-schedule, or another available agent for operational analysis."
+        return (
+            "CHAT SUMMARY\n\n"
+            "This collaborative workspace is coordinating railway and logistics operations using shared room context and specialized AI tools.\n\n"
+            "AVAILABLE CAPABILITIES\n"
+            "Use the available agents for live connectivity, maintenance analysis, block planning, failure investigation, route intelligence and operational reporting."
         )
 
-    return clean_ai_response(
-        f"Collaborative Assistant\n\n"
-        f"Hello {user_name}. I can help coordinate this workspace using the room context and available operational agents.\n\n"
-        "Available Actions\n"
-        "Use tool mentions such as @ner-status or @rail-block-schedule to fetch operational data, analyze failures, optimize maintenance schedules, and plan routing."
+    return (
+        f"COLLABORATIVE ASSISTANT\n\n"
+        f"Hello {user_name}. I can help coordinate this workspace using the shared room context and specialized operational agents.\n\n"
+        "EXAMPLES\n"
+        "Use the available tool mentions to retrieve operational data, analyze failures, optimize maintenance blocks or evaluate alternate routes."
     )
 
 async def process_ai_reasoning(

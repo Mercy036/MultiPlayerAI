@@ -47,11 +47,9 @@ class AsyncSessionFactory:
 AsyncSessionLocal = AsyncSessionFactory()
 
 async def init_db():
-    """Initializes the database, creating all tables and ensuring pgvector extension exists."""
+    engine, _ = _ensure_engine_and_session()
     async with engine.begin() as conn:
-        # Create pgvector extension if it doesn't exist
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        # Create all tables
         await conn.run_sync(Base.metadata.create_all)
 
 async def get_db():
