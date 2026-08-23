@@ -2,11 +2,9 @@
 
 import React, { useEffect, useRef, useState, Suspense } from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
-import type { DataConnection, Peer } from "peerjs";
 import { ToolMentionPalette, UnifiedPaletteItem } from "../../../../components/ToolMentionPalette";
-import { GLOBAL_TOOL_REGISTRY } from "../../../../config/toolRegistry";
 import { ROLE_DEFINITIONS, RoleDefinition } from "../../../../components/RoleSwitcher";
-import { Radio, ArrowLeft, Eye, Edit3, Send, CheckCircle2, Terminal, Sparkles, Shield } from "lucide-react";
+import { ArrowLeft, Send, Sparkles, UserPlus, ShieldAlert, Key } from "lucide-react";
 
 type ToolCardData = {
   tool_id: string;
@@ -23,23 +21,27 @@ type UserData = {
   role_label: string;
   color: string;
   avatar: string;
-  canEdit: boolean;
 };
 
 type ChatMessage = {
   id: string;
-  senderId: string;
-  senderName: string;
+  senderId?: string;
+  sender_id?: string;
+  senderName?: string;
+  sender_name?: string;
   role: string;
-  roleLabel: string;
-  text: string;
+  roleLabel?: string;
+  role_label?: string;
+  text?: string;
+  content?: string;
   timestamp: string;
   toolMentions?: { id: string; command: string; name?: string; iconName?: string }[];
   toolCards?: ToolCardData[];
+  tool_cards?: ToolCardData[];
 };
 
 function getRoleMeta(roleKey: string): RoleDefinition {
-  return ROLE_DEFINITIONS.find((r) => r.role === roleKey) || ROLE_DEFINITIONS[0];
+  return ROLE_DEFINITIONS.find((r) => r.role === roleKey) || ROLE_DEFINITIONS[2]; // Default to viewer
 }
 
 function RoomInner() {
@@ -48,30 +50,25 @@ function RoomInner() {
   const router = useRouter();
 
   const roomId = params.roomId as string;
-  const isHost = searchParams.get("isHost") === "true";
-  const mode = searchParams.get("mode") || "edit";
-
-  // Identity from URL query parameters
+  
+  // Get initial role from URL if present (typically admin on creation)
+  const urlRole = searchParams.get("role") || "viewer";
   const urlName = searchParams.get("name") || "";
-  const urlRole = searchParams.get("role") || "section_controller";
 
-  const [hasJoined, setHasJoined] = useState(Boolean(isHost || urlName));
-  const [myName, setMyName] = useState(urlName || (isHost ? "Control Room (Host)" : ""));
+  const [hasJoined, setHasJoined] = useState(false);
+  const [myName, setMyName] = useState(urlName);
   const [myRole, setMyRole] = useState(urlRole);
   const [myId, setMyId] = useState("");
-  const [copyToast, setCopyToast] = useState<string | null>(null);
+  const [inviteToast, setInviteToast] = useState(false);
+  const [showShareMenu, setShowShareMenu] = useState(false);
 
-  // WebRTC PeerJS References
-  const peerRef = useRef<Peer | null>(null);
-  const connectionsRef = useRef<Record<string, DataConnection>>({});
-  const hostConnectionRef = useRef<DataConnection | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const [aiTyping, setAiTyping] = useState<string | null>(null);
 
-  // Room State
   const [users, setUsers] = useState<Record<string, UserData>>({});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState("");
 
-  // Tool Mention State
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [selectedTools, setSelectedTools] = useState<UnifiedPaletteItem[]>([]);
@@ -80,135 +77,97 @@ function RoomInner() {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, aiTyping]);
 
-  useEffect(() => () => { peerRef.current?.destroy(); }, []);
-
-  // HOST: Initialize Peer
   useEffect(() => {
-    if (!isHost) return;
-    let mounted = true;
+    return () => {
+      if (wsRef.current) wsRef.current.close();
+    };
+  }, []);
 
-    import("peerjs").then(({ default: Peer }) => {
-      if (!mounted) return;
-      const peer = new Peer(roomId);
-      peerRef.current = peer;
-
-      peer.on("open", (id) => {
-        setMyId(id);
-        const meta = getRoleMeta(myRole);
-        setUsers({
-          [id]: {
-            id,
-            name: myName || "Host Controller",
-            role: myRole,
-            role_label: meta.role_label,
-            color: meta.color,
-            avatar: "tune",
-            canEdit: true
-          }
-        });
-      });
-
-      peer.on("connection", (conn) => {
-        connectionsRef.current[conn.peer] = conn;
-
-        conn.on("data", (data: any) => {
-          if (data.type === "INIT") {
-            const meta = getRoleMeta(data.role || "section_controller");
-            const newUser: UserData = {
-              id: conn.peer,
-              name: data.name || `Operator-${conn.peer.substring(0, 4)}`,
-              role: data.role || "section_controller",
-              role_label: meta.role_label,
-              color: meta.color,
-              avatar: "tune",
-              canEdit: data.canEdit
-            };
-            setUsers((prev) => {
-              const next = { ...prev, [conn.peer]: newUser };
-              broadcast({ type: "SYNC_USERS", users: next });
-              return next;
-            });
-
-            const joinMsg: ChatMessage = {
-              id: Date.now().toString(),
-              senderId: "SYSTEM",
-              senderName: "System",
-              role: "SYSTEM",
-              roleLabel: "SYSTEM",
-              text: `${data.name} (${meta.role_label}) connected to Google P2P mesh.`,
-              timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-            };
-            setMessages((prev) => {
-              const next = [...prev, joinMsg];
-              broadcast({ type: "SYNC_MESSAGES", messages: next });
-              return next;
-            });
-          }
-
-          if (data.type === "SEND_MESSAGE") {
-            const newMsg: ChatMessage = {
-              id: Date.now().toString(),
-              senderId: conn.peer,
-              senderName: data.senderName,
-              role: data.role,
-              roleLabel: data.roleLabel,
-              text: data.text,
-              timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-              toolMentions: data.toolMentions,
-              toolCards: data.toolCards
-            };
-            setMessages((prev) => {
-              const next = [...prev, newMsg];
-              broadcast({ type: "SYNC_MESSAGES", messages: next });
-              return next;
-            });
-          }
-        });
-
-        conn.on("close", () => {
-          delete connectionsRef.current[conn.peer];
-          setUsers((prev) => {
-            const next = { ...prev };
-            delete next[conn.peer];
-            broadcast({ type: "SYNC_USERS", users: next });
-            return next;
-          });
-        });
-      });
-    });
-
-    return () => { mounted = false; };
-  }, [isHost, roomId]);
-
-  // CLIENT: Join Peer Room
-  const joinRoom = async () => {
+  const joinRoom = () => {
     if (!myName.trim()) return;
     setHasJoined(true);
-    const { default: Peer } = await import("peerjs");
-    const peer = new Peer();
-    peerRef.current = peer;
+    
+    const currentMyId = myId || Math.random().toString(36).substring(7);
+    setMyId(currentMyId);
+    
+    const meta = getRoleMeta(myRole);
+    
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `ws://localhost:8000/ws/incident/${roomId}?user_id=${currentMyId}&name=${encodeURIComponent(myName)}&role=${myRole}&role_label=${encodeURIComponent(meta.role_label)}`;
+    const ws = new WebSocket(wsUrl);
+    wsRef.current = ws;
 
-    peer.on("open", (id) => {
-      setMyId(id);
-      const conn = peer.connect(roomId);
-      hostConnectionRef.current = conn;
-      conn.on("open", () => {
-        conn.send({ type: "INIT", name: myName, role: myRole, canEdit: mode === "edit" });
-      });
-      conn.on("data", (data: any) => {
-        if (data.type === "SYNC_USERS") setUsers(data.users);
-        if (data.type === "SYNC_MESSAGES") setMessages(data.messages);
-      });
-    });
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      
+      if (data.type === "INITIAL_SYNC") {
+        setMessages(data.incident?.messages || []);
+        const mappedUsers: Record<string, UserData> = {};
+        if (Array.isArray(data.participants)) {
+          data.participants.forEach((p: any) => {
+            const pMeta = getRoleMeta(p.role);
+            mappedUsers[p.user_id] = {
+              id: p.user_id,
+              name: p.name,
+              role: p.role,
+              role_label: p.role_label || pMeta.role_label,
+              color: pMeta.color,
+              avatar: "user",
+            };
+          });
+        }
+        setUsers(mappedUsers);
+      } 
+      else if (data.type === "NEW_MESSAGE") {
+        setAiTyping(null);
+        setMessages((prev) => [...prev, data.message]);
+      } 
+      else if (data.type === "AI_TYPING") {
+        setAiTyping(data.status);
+      } 
+      else if (data.type === "PARTICIPANT_JOINED" || data.type === "PARTICIPANT_LEFT") {
+        const mappedUsers: Record<string, UserData> = {};
+        if (Array.isArray(data.participants)) {
+          data.participants.forEach((p: any) => {
+            const pMeta = getRoleMeta(p.role);
+            mappedUsers[p.user_id] = {
+              id: p.user_id,
+              name: p.name,
+              role: p.role,
+              role_label: p.role_label || pMeta.role_label,
+              color: pMeta.color,
+              avatar: "user",
+            };
+          });
+        }
+        setUsers(mappedUsers);
+      }
+      else if (data.type === "ROLE_UPDATED") {
+        const mappedUsers: Record<string, UserData> = {};
+        if (Array.isArray(data.participants)) {
+          data.participants.forEach((p: any) => {
+            const pMeta = getRoleMeta(p.role);
+            mappedUsers[p.user_id] = {
+              id: p.user_id,
+              name: p.name,
+              role: p.role,
+              role_label: p.role_label || pMeta.role_label,
+              color: pMeta.color,
+              avatar: "user",
+            };
+          });
+        }
+        setUsers(mappedUsers);
+        
+        if (data.user_id === currentMyId) {
+            setMyRole(data.new_role);
+        }
+      }
+    };
   };
 
-  const broadcast = (data: any) => {
-    Object.values(connectionsRef.current).forEach((c) => c.send(data));
-  };
-
-  // @ Mention Trigger
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setInputValue(val);
@@ -235,50 +194,25 @@ function RoomInner() {
     setTimeout(() => inputRef.current?.focus(), 50);
   };
 
-  // Transmit Message across WebRTC
   const handleSend = () => {
     if (!inputValue.trim() && selectedTools.length === 0) return;
 
     const toolMentions = selectedTools.map((t) => ({ id: t.id, command: t.command, name: t.name, iconName: t.iconName }));
-    const toolCards: ToolCardData[] = [];
-    
-    selectedTools.forEach((t) => {
-      const canonical = GLOBAL_TOOL_REGISTRY.find((g) => g.id === t.id);
-      if (canonical && canonical.mockOutput) {
-        const o = canonical.mockOutput();
-        toolCards.push({ tool_id: t.id, header: o.header, badge: o.badge, details: o.details, summary: o.summary });
-      }
-    });
+    const meta = getRoleMeta(myRole);
 
-    const myUser = users[myId] || { name: myName, role: myRole, role_label: getRoleMeta(myRole).role_label };
-    const newMsg: ChatMessage = {
-      id: Date.now().toString(),
-      senderId: myId,
-      senderName: myUser.name,
-      role: myUser.role,
-      roleLabel: myUser.role_label,
-      text: inputValue.trim(),
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      toolMentions,
-      toolCards
+    const payload = {
+      type: "SEND_MESSAGE",
+      user_id: myId,
+      user_name: myName,
+      user_role: myRole,
+      role_label: meta.role_label,
+      content: inputValue.trim(),
+      tool_mentions: toolMentions,
+      ask_ai: inputValue.toLowerCase().includes("@ai")
     };
 
-    if (isHost) {
-      setMessages((prev) => {
-        const next = [...prev, newMsg];
-        broadcast({ type: "SYNC_MESSAGES", messages: next });
-        return next;
-      });
-    } else {
-      hostConnectionRef.current?.send({
-        type: "SEND_MESSAGE",
-        senderName: myUser.name,
-        role: myUser.role,
-        roleLabel: myUser.role_label,
-        text: inputValue.trim(),
-        toolMentions,
-        toolCards
-      });
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(payload));
     }
 
     setInputValue("");
@@ -286,328 +220,287 @@ function RoomInner() {
     setIsPaletteOpen(false);
   };
 
-  const copyLink = (linkMode: string) => {
-    const url = `${window.location.origin}/comms/room/${roomId}?mode=${linkMode}&role=${myRole}`;
-    navigator.clipboard.writeText(url);
-    setCopyToast(`Copied ${linkMode.toUpperCase()} link to clipboard!`);
-    setTimeout(() => setCopyToast(null), 2500);
+  const changeUserRole = (targetUserId: string, newRole: string) => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    
+    const meta = getRoleMeta(newRole);
+    wsRef.current.send(JSON.stringify({
+      type: "CHANGE_ROLE",
+      target_user_id: targetUserId,
+      new_role: newRole,
+      new_role_label: meta.role_label
+    }));
   };
 
-  // ── Join Screen ──────────────────────────────────────────────────────────────
-  if (!hasJoined && !isHost) {
+  const copyInviteLink = (roleToShare: string) => {
+    const url = `${window.location.origin}/comms/room/${roomId}?role=${roleToShare}`;
+    navigator.clipboard.writeText(url);
+    setInviteToast(true);
+    setShowShareMenu(false);
+    setTimeout(() => setInviteToast(false), 2000);
+  };
+
+  // Connect Screen
+  if (!hasJoined) {
     return (
-      <div className="flex items-center justify-center h-[calc(100vh-140px)]">
-        <div className="bg-[#1e1f20] rounded-3xl p-8 w-full max-w-md shadow-2xl space-y-6 border border-[#3c4043]">
-          <div className="text-center space-y-1.5">
-            <div className="w-14 h-14 rounded-2xl bg-[#1a3b68] border border-[#8ab4f8]/30 mx-auto flex items-center justify-center mb-3 shadow-md">
-              <Radio className="w-7 h-7 text-[#8ab4f8]" />
-            </div>
-            <h2 className="text-lg font-semibold text-white">Join Google Tactical Mesh</h2>
-            <p className="text-xs text-[#8e918f]">
-              Mesh ID: <span className="text-[#8ab4f8] font-mono font-semibold">{roomId}</span>
-            </p>
+      <div className="flex items-center justify-center min-h-screen bg-[#131314]">
+        <div className="bg-[#1e1f20] rounded-2xl p-8 w-full max-w-sm shadow-xl space-y-6 border border-[#2d2f31]">
+          <div className="text-center">
+            <h2 className="text-xl font-semibold text-white mb-2">Join Workspace</h2>
+            <p className="text-xs text-[#8e918f]">ID: {roomId}</p>
           </div>
 
           <div className="space-y-4">
             <div>
-              <label className="text-[11px] font-medium text-[#8e918f] uppercase tracking-wider block mb-1.5">
-                Operator Name
-              </label>
+              <label className="text-xs font-medium text-[#8e918f] block mb-1.5">Your Name</label>
               <input
-                className="w-full google-input p-3.5 text-white text-xs focus:outline-none"
-                placeholder="e.g. Rajesh Kumar (Loco Pilot)..."
+                className="w-full bg-[#131314] border border-[#3c4043] rounded-lg p-3 text-white text-sm focus:outline-none focus:border-blue-500 transition-colors"
+                placeholder="Enter your name..."
                 value={myName}
                 onChange={(e) => setMyName(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && joinRoom()}
                 autoFocus
               />
             </div>
+            {/* The role they are joining as is displayed just for clarity */}
             <div>
-              <label className="text-[11px] font-medium text-[#8e918f] uppercase tracking-wider block mb-1.5">
-                Operational Clearance Role
-              </label>
-              <select
-                value={myRole}
-                onChange={(e) => setMyRole(e.target.value)}
-                className="w-full google-input p-3.5 text-[#c4c7c5] text-xs focus:outline-none"
-              >
-                {ROLE_DEFINITIONS.map((r) => (
-                  <option key={r.role} value={r.role} className="bg-[#1e1f20] text-white">
-                    {r.role_label} — {r.dept}
-                  </option>
-                ))}
-              </select>
+              <label className="text-xs font-medium text-[#8e918f] block mb-1.5">Joining as</label>
+              <div className="w-full bg-[#1e1f20] border border-[#3c4043] rounded-lg p-3 text-[#c4c7c5] text-sm">
+                {getRoleMeta(myRole).role_label}
+              </div>
             </div>
           </div>
 
           <button
             onClick={joinRoom}
             disabled={!myName.trim()}
-            className="w-full py-3.5 bg-[#1a73e8] hover:bg-[#1b66ca] text-white font-medium text-xs rounded-full shadow-md active:scale-95 disabled:opacity-50 transition-all cursor-pointer"
+            className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm rounded-lg transition-colors disabled:opacity-50"
           >
-            Connect to Mesh
+            Enter Room
           </button>
         </div>
       </div>
     );
   }
 
-  const amIEditor = isHost || users[myId]?.canEdit;
-  const userRole = users[myId]?.role || myRole;
-  const myMeta = getRoleMeta(userRole);
+  // Active Chat Session
+  const amIAdmin = myRole === "admin";
+  const canChat = myRole === "admin" || myRole === "editor";
 
   return (
-    <div className="flex flex-col h-[calc(100vh-140px)] gap-3.5 relative">
-      {/* Header Bar */}
-      <div className="flex items-center justify-between shrink-0 bg-[#1e1f20] rounded-2xl px-5 py-3.5 border border-[#2d2f31] shadow-sm">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => router.push("/comms")}
-            className="p-1.5 rounded-full text-[#8e918f] hover:text-white hover:bg-[#28292a] transition-colors"
-            title="Back to Dashboard"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div>
-            <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Radio className="w-4 h-4 text-[#8ab4f8]" />
-              Tactical Mesh: <span className="text-[#8ab4f8] font-mono">{roomId}</span>
-            </h2>
-            <p className="text-[11px] text-[#81c995] flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#81c995]"></span>
-              WebRTC Direct Mesh • Type <strong className="text-[#8ab4f8] font-mono">@</strong> to invoke tools
-            </p>
+    <div className="flex h-screen bg-[#131314] overflow-hidden text-sm">
+      {/* Main Chat Area */}
+      <div className="flex-1 flex flex-col min-w-0 bg-[#131314]">
+        
+        {/* Header */}
+        <div className="h-14 flex items-center justify-between px-6 border-b border-[#2d2f31] shrink-0 bg-[#1e1f20]">
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() => router.push("/")}
+              className="text-[#8e918f] hover:text-white transition-colors"
+              title="Leave Room"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div>
+              <h1 className="text-sm font-medium text-white">Collaborative Space</h1>
+            </div>
+          </div>
+          <div className="relative">
+            <button
+              onClick={() => setShowShareMenu(!showShareMenu)}
+              className="flex items-center gap-2 px-3 py-1.5 bg-[#28292a] hover:bg-[#333538] text-white text-xs font-medium rounded-lg border border-[#3c4043] transition-colors"
+            >
+              <UserPlus className="w-4 h-4" />
+              {inviteToast ? "Copied!" : "Share Link"}
+            </button>
+            {showShareMenu && (
+              <div className="absolute right-0 mt-2 w-40 bg-[#1e1f20] border border-[#3c4043] rounded-xl shadow-2xl py-1 z-50">
+                <button
+                  onClick={() => copyInviteLink("editor")}
+                  className="w-full text-left px-4 py-2 text-xs text-white hover:bg-[#28292a] transition-colors"
+                >
+                  Copy Edit Link
+                </button>
+                <button
+                  onClick={() => copyInviteLink("viewer")}
+                  className="w-full text-left px-4 py-2 text-xs text-white hover:bg-[#28292a] transition-colors"
+                >
+                  Copy View Link
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {isHost && (
-            <>
-              <button
-                onClick={() => copyLink("view")}
-                className="px-3.5 py-1.5 bg-[#28292a] hover:bg-[#333538] text-xs text-[#c4c7c5] hover:text-white rounded-full border border-[#3c4043] transition-all"
-              >
-                View Link
-              </button>
-              <button
-                onClick={() => copyLink("edit")}
-                className="px-3.5 py-1.5 bg-[#1a73e8] hover:bg-[#1b66ca] text-white text-xs font-medium rounded-full shadow-sm transition-all"
-              >
-                Edit Link
-              </button>
-            </>
+        {/* Message List */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {messages.length === 0 && (
+            <div className="text-center text-[#8e918f] text-xs mt-10">
+              No messages yet. Send a message to start the conversation!
+            </div>
           )}
-        </div>
-      </div>
-
-      {/* Main Body */}
-      <div className="flex-1 min-h-0 flex gap-3.5 overflow-hidden">
-        
-        {/* Chat Feed */}
-        <div className="flex-1 bg-[#1e1f20] rounded-2xl flex flex-col overflow-hidden border border-[#2d2f31] shadow-lg relative">
           
-          {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-3.5 bg-[#131314] text-xs">
-            {messages.map((msg) => {
-              if (msg.senderId === "SYSTEM") {
-                return (
-                  <div key={msg.id} className="text-center my-1">
-                    <span className="text-[11px] text-[#8e918f] bg-[#28292a] border border-[#3c4043] px-3.5 py-1 rounded-full shadow-sm">
-                      {msg.text}
-                    </span>
-                  </div>
-                );
-              }
+          {messages.map((msg) => {
+            const isSystem = (msg as any).sender_type === "SYSTEM";
+            if (isSystem) {
+               return (
+                <div key={msg.id} className="flex justify-center">
+                  <span className="text-xs text-[#8e918f] px-3 py-1 rounded-full bg-[#1e1f20] border border-[#2d2f31]">
+                    {msg.content || msg.text}
+                  </span>
+                </div>
+               );
+            }
 
-              const isMe = msg.senderId === myId;
-              const meta = getRoleMeta(msg.role);
+            const sId = msg.senderId || msg.sender_id || "";
+            const isMe = sId === myId;
+            const meta = getRoleMeta(msg.role);
+            const content = msg.text || msg.content || "";
 
-              return (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col max-w-[85%] ${isMe ? "self-end items-end" : "self-start items-start"}`}
-                >
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className={`text-[11px] font-semibold ${meta.color}`}>{msg.senderName}</span>
-                    <span className="text-[9px] text-[#8e918f] bg-[#1e1f20] border border-[#3c4043] px-1.5 py-0.2 rounded-full">
-                      {msg.roleLabel}
-                    </span>
-                    <span className="text-[10px] font-mono text-[#8e918f]">{msg.timestamp}</span>
-                  </div>
-
-                  <div
-                    className={`p-3.5 rounded-2xl border leading-relaxed ${
-                      isMe
-                        ? "bg-[#1a3b68] text-white border-[#8ab4f8]/40 rounded-tr-none shadow-md"
-                        : "bg-[#28292a] text-[#e3e3e3] border-[#3c4043] rounded-tl-none shadow-md"
-                    }`}
-                  >
-                    {msg.toolMentions && msg.toolMentions.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mb-2">
+            return (
+              <div key={msg.id} className={`flex flex-col max-w-[80%] ${isMe ? "self-end items-end ml-auto" : "self-start items-start"}`}>
+                <div className="flex items-baseline gap-2 mb-1 px-1">
+                  <span className="text-xs font-medium text-[#e3e3e3]">{msg.senderName || msg.sender_name}</span>
+                  <span className={`text-[10px] ${meta.color}`}>{meta.role_label}</span>
+                  <span className="text-[10px] text-[#5f6368]">{msg.timestamp}</span>
+                </div>
+                
+                <div className={`px-4 py-2.5 rounded-2xl ${isMe ? "bg-blue-600 text-white rounded-tr-sm" : "bg-[#28292a] text-[#e3e3e3] rounded-tl-sm border border-[#3c4043]"}`}>
+                  
+                  {/* Render tools mentioned inline */}
+                  {msg.toolMentions && msg.toolMentions.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mb-2">
                         {msg.toolMentions.map((tm, idx) => (
-                          <span
-                            key={idx}
-                            className="inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded-full bg-[#1e1f20] text-[#8ab4f8] border border-[#8ab4f8]/30 font-semibold"
-                          >
-                            <Terminal className="w-3 h-3" />
-                            <span>{tm.command}</span>
+                          <span key={idx} className="inline-flex items-center text-[10px] px-2 py-0.5 rounded bg-black/20 font-mono">
+                            {tm.command}
                           </span>
                         ))}
                       </div>
-                    )}
+                  )}
 
-                    <div className="font-sans text-xs leading-relaxed">{msg.text}</div>
+                  <div className="text-sm whitespace-pre-wrap leading-relaxed" dangerouslySetInnerHTML={{ __html: content.replace(/\n/g, '<br/>') }} />
 
-                    {msg.toolCards && msg.toolCards.length > 0 && (
-                      <div className="mt-2.5 pt-2 border-t border-[#3c4043] space-y-2">
+                  {/* Render AI tool output cards if any */}
+                  {msg.toolCards && msg.toolCards.length > 0 && (
+                      <div className="mt-3 pt-3 border-t border-white/10 space-y-2">
                         {msg.toolCards.map((card, i) => (
-                          <div
-                            key={i}
-                            className="bg-[#1e1f20] border border-[#3c4043] rounded-xl p-3 space-y-1.5 font-mono text-xs"
-                          >
-                            <div className="flex items-center justify-between border-b border-[#3c4043] pb-1.5">
-                              <span className="font-semibold text-[#8ab4f8]">{card.header}</span>
-                              <span className="text-[9px] px-2 py-0.5 rounded-full bg-[#1a3b68] text-[#8ab4f8] border border-[#8ab4f8]/30 font-semibold">
-                                {card.badge}
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] py-1">
-                              {Object.entries(card.details).map(([k, v]) => (
-                                <div key={k} className="flex justify-between py-0.5">
-                                  <span className="text-[#8e918f]">{k}:</span>
-                                  <span className="text-white font-medium">{v}</span>
-                                </div>
-                              ))}
-                            </div>
-                            <div className="text-[10px] text-[#c4c7c5] bg-[#131314] p-2 rounded-lg border border-[#28292a] leading-normal font-sans">
-                              <strong className="text-[#8ab4f8]">Output:</strong> {card.summary}
-                            </div>
+                          <div key={i} className="bg-black/20 rounded p-3 text-xs font-mono space-y-1">
+                            <div className="font-semibold text-blue-300">{card.header}</div>
+                            <div className="text-white/80">{card.summary}</div>
                           </div>
                         ))}
                       </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            <div ref={messagesEndRef} />
-          </div>
+                  )}
 
-          {/* Composer Input Area */}
-          <div className="p-3.5 border-t border-[#2d2f31] bg-[#1e1f20] relative">
+                </div>
+              </div>
+            );
+          })}
+          
+          {aiTyping && (
+            <div className="flex items-center gap-2 self-start bg-[#28292a] border border-[#3c4043] px-4 py-2 rounded-2xl rounded-tl-none">
+              <Sparkles className="w-4 h-4 text-blue-400 animate-pulse" />
+              <span className="text-xs text-blue-400">{aiTyping}</span>
+            </div>
+          )}
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* Composer */}
+        <div className="p-4 bg-[#1e1f20] border-t border-[#2d2f31] relative">
             <ToolMentionPalette
               isOpen={isPaletteOpen}
               searchQuery={paletteQuery}
-              userRole={userRole}
+              userRole={myRole}
               onSelectTool={handleSelectTool}
               onClose={() => setIsPaletteOpen(false)}
             />
 
             {selectedTools.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 mb-2 px-1">
-                <span className="text-[10px] font-medium text-[#8e918f] uppercase">Attached:</span>
+              <div className="flex flex-wrap gap-2 mb-2 px-2">
                 {selectedTools.map((t) => (
-                  <span
-                    key={t.id}
-                    className="inline-flex items-center gap-1 bg-[#1a3b68] text-[#8ab4f8] border border-[#8ab4f8]/40 px-2.5 py-0.5 rounded-full text-xs font-mono font-medium"
-                  >
-                    <span>{t.command}</span>
-                    <button
-                      onClick={() => setSelectedTools((p) => p.filter((x) => x.id !== t.id))}
-                      className="hover:text-white ml-1"
-                    >
-                      ×
-                    </button>
+                  <span key={t.id} className="inline-flex items-center gap-1 bg-blue-900/30 text-blue-400 border border-blue-500/30 px-2 py-1 rounded-md text-xs">
+                    {t.command}
+                    <button onClick={() => setSelectedTools((p) => p.filter((x) => x.id !== t.id))} className="hover:text-white ml-1">&times;</button>
                   </span>
                 ))}
               </div>
             )}
 
-            <div className="flex items-center gap-2.5">
-              <div className="relative flex-1">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  placeholder={amIEditor ? "Message Google P2P mesh... (@ for tools)" : "View-only access mode"}
-                  disabled={!amIEditor}
-                  className="w-full google-input py-3 pl-4 pr-10 text-xs text-white placeholder:text-[#8e918f] focus:outline-none disabled:opacity-50"
-                  value={inputValue}
-                  onChange={handleInputChange}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !isPaletteOpen) {
-                      e.preventDefault();
-                      handleSend();
-                    }
-                  }}
-                />
-                <button
-                  onClick={() => setIsPaletteOpen((p) => !p)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#8e918f] hover:text-[#8ab4f8] font-mono text-sm font-bold"
-                  title="Open Tool Palette (@)"
-                >
-                  @
-                </button>
-              </div>
-
+            <div className="flex items-center gap-3">
+              <input
+                ref={inputRef}
+                type="text"
+                placeholder={canChat ? "Message... (type @ for AI tools)" : "You do not have permission to send messages."}
+                disabled={!canChat}
+                className="flex-1 bg-[#131314] border border-[#3c4043] rounded-xl py-3 px-4 text-sm text-white placeholder:text-[#8e918f] focus:outline-none focus:border-blue-500 disabled:opacity-50"
+                value={inputValue}
+                onChange={handleInputChange}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !isPaletteOpen) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+              />
               <button
                 onClick={handleSend}
-                disabled={(!inputValue.trim() && selectedTools.length === 0) || !amIEditor}
-                className="bg-[#1a73e8] hover:bg-[#1b66ca] text-white font-medium px-4 py-3 rounded-full transition-all disabled:opacity-40 shadow-md shrink-0 active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                disabled={(!inputValue.trim() && selectedTools.length === 0) || !canChat}
+                className="bg-blue-600 hover:bg-blue-700 text-white p-3 rounded-xl transition-colors disabled:opacity-50"
               >
-                <Send className="w-4 h-4" />
+                <Send className="w-5 h-5" />
               </button>
             </div>
-          </div>
-        </div>
-
-        {/* Peers Sidebar */}
-        <div className="w-72 shrink-0 flex flex-col gap-3.5">
-          <div className="bg-[#1e1f20] rounded-2xl flex flex-col overflow-hidden flex-1 border border-[#2d2f31] shadow-md">
-            <div className="px-4 py-3 border-b border-[#2d2f31] bg-[#28292a] flex items-center justify-between">
-              <span className="text-xs font-semibold text-white uppercase tracking-wide">
-                Peers ({Object.keys(users).length})
-              </span>
-              <span className="text-[10px] text-[#81c995] flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#81c995]"></span>
-                Active
-              </span>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2">
-              {Object.values(users).map((user) => {
-                const meta = getRoleMeta(user.role);
-                return (
-                  <div
-                    key={user.id}
-                    className="p-2.5 rounded-xl border border-[#3c4043] bg-[#28292a] flex items-center gap-2.5 shadow-sm"
-                  >
-                    <div
-                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 border border-[#3c4043] bg-[#1e1f20] ${meta.color} font-bold text-xs`}
-                    >
-                      {user.name.charAt(0)}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-medium text-white truncate flex items-center gap-1">
-                        {user.name}
-                        {user.id === myId && <span className="text-[10px] text-[#8ab4f8]">(You)</span>}
-                      </div>
-                      <div className="text-[10px] text-[#8e918f] truncate">{meta.role_label}</div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
         </div>
       </div>
 
-      {/* Copy Toast Alert */}
-      {copyToast && (
-        <div className="fixed bottom-6 right-6 bg-[#1a73e8] text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 animate-in slide-in-from-bottom-3 z-50">
-          <CheckCircle2 className="w-4 h-4" />
-          <span>{copyToast}</span>
+      {/* Participants Sidebar */}
+      <div className="w-64 bg-[#1e1f20] border-l border-[#2d2f31] flex flex-col shrink-0">
+        <div className="h-14 flex items-center px-4 border-b border-[#2d2f31]">
+          <h2 className="text-xs font-semibold text-[#8e918f] uppercase tracking-wider">
+            Participants ({Object.keys(users).length})
+          </h2>
         </div>
-      )}
+        
+        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          {Object.values(users).map((user) => {
+            const meta = getRoleMeta(user.role);
+            return (
+              <div key={user.id} className="flex flex-col gap-1 p-2 rounded-lg bg-[#28292a] border border-[#3c4043]">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded bg-[#131314] border border-[#3c4043] flex items-center justify-center text-xs font-bold text-white">
+                    {user.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs font-medium text-white truncate">
+                      {user.name} {user.id === myId && "(You)"}
+                    </div>
+                  </div>
+                </div>
+
+                {amIAdmin && user.id !== myId ? (
+                  <div className="mt-1">
+                    <select
+                      value={user.role}
+                      onChange={(e) => changeUserRole(user.id, e.target.value)}
+                      className="w-full bg-[#131314] text-xs text-[#c4c7c5] border border-[#3c4043] rounded px-2 py-1 outline-none focus:border-blue-500"
+                    >
+                      {ROLE_DEFINITIONS.map(r => (
+                        <option key={r.role} value={r.role}>{r.role_label}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className={`text-[10px] ${meta.color} font-medium px-8`}>
+                    {meta.role_label}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }
@@ -616,13 +509,8 @@ export default function ChatRoom() {
   return (
     <Suspense
       fallback={
-        <div className="flex items-center justify-center h-[calc(100vh-140px)]">
-          <div className="flex flex-col items-center gap-3">
-            <Radio className="w-8 h-8 text-[#8ab4f8] animate-spin" />
-            <span className="text-xs text-[#8e918f]">
-              Connecting to Google Tactical Mesh...
-            </span>
-          </div>
+        <div className="flex items-center justify-center min-h-screen bg-[#131314]">
+          <div className="animate-pulse text-sm text-[#8e918f]">Loading room...</div>
         </div>
       }
     >
