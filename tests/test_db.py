@@ -11,6 +11,11 @@ from core.models import MemoryFragmentModel, MemoryTier, UserAgentGrant, AgentRe
 from core.schemas import MemoryFragmentCreate, MemoryTier as SchemaTier
 from core.memory_service import memory_service
 
+import os
+if os.getenv("SKIP_DB_TESTS") == "1":
+    import pytest
+    pytest.skip("Skipping DB tests because SKIP_DB_TESTS=1", allow_module_level=True)
+
 @pytest.fixture(scope="session")
 def event_loop():
     loop = asyncio.get_event_loop_policy().new_event_loop()
