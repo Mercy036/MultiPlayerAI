@@ -19,8 +19,14 @@ if os.getenv("SKIP_DB_TESTS") == "1":
 @pytest.fixture(scope="session")
 def event_loop():
     loop = asyncio.get_event_loop_policy().new_event_loop()
+    asyncio.set_event_loop(loop)
     yield loop
+    # Clean up and unset as current loop
     loop.close()
+    try:
+        asyncio.set_event_loop(None)
+    except Exception:
+        pass
 
 @pytest.fixture(scope="session", autouse=True)
 async def setup_db():
