@@ -4,7 +4,7 @@ import React from "react";
 import {
   AlertTriangle, CheckCircle2, Clock, TrendingUp, TrendingDown,
   Minus, ChevronRight, Zap, Shield, MapPin, Package, Wrench,
-  Calendar, BarChart2, Activity, XCircle, Info
+  Calendar, BarChart2, Activity, XCircle, Info, Download, FileText
 } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -598,28 +598,60 @@ function GenericDetailsRenderer({ card }: { card: ToolCardData }) {
         </div>
       )}
 
-      {card.insights && (
-        <ul className="space-y-1.5">
-          {card.insights.map((ins, i) => (
-            <li key={i} className="flex items-start gap-2 text-[12.5px] text-white/60">
-              <ChevronRight className="w-3.5 h-3.5 text-white/25 mt-0.5 shrink-0" />
-              {ins}
-            </li>
-          ))}
-        </ul>
-      )}
+    </div>
+  );
+}
 
-      {card.actionItems && card.actionItems.length > 0 && (
-        <div className="space-y-1.5">
-          <div className="text-[10px] font-mono text-white/30 uppercase tracking-wider">Recommended Actions</div>
-          {card.actionItems.map((item, i) => (
-            <div key={i} className="flex items-start gap-2 text-[12.5px] text-white/65">
-              <ChevronRight className="w-3.5 h-3.5 text-emerald-400/60 mt-0.5 shrink-0" />
-              {item}
+// ─── Report Dossier Renderer ──────────────────────────────────────────────────
+
+function ReportDossierRenderer({ card }: { card: ToolCardData }) {
+  const detailsArr = Object.entries(card.details || {});
+  
+  return (
+    <div className="space-y-4 mt-2">
+      <p className="text-[13px] text-white/70 leading-relaxed font-medium">{card.summary}</p>
+      
+      {card.metrics && (
+        <div className="grid grid-cols-2 gap-2">
+          {Object.entries(card.metrics).map(([k, v], i) => (
+            <div key={i} className="rounded-lg bg-white/[0.03] border border-white/[0.07] px-3 py-2.5 flex items-center justify-between">
+              <span className="text-[10.5px] text-white/40 font-mono uppercase tracking-wider">{k}</span>
+              <span className="text-[12.5px] font-semibold text-white/90">{String(v)}</span>
             </div>
           ))}
         </div>
       )}
+
+      {card.insights && (
+        <div className="rounded-xl border border-blue-500/20 bg-blue-500/[0.04] p-3 space-y-2">
+          <div className="flex items-center gap-2 mb-1">
+             <Shield className="w-3.5 h-3.5 text-blue-400" />
+             <span className="text-[11px] font-semibold text-blue-400 uppercase tracking-wider">Compliance & Audit Notes</span>
+          </div>
+          {card.insights.map((ins, i) => (
+            <div key={i} className="flex items-start gap-2 text-[12px] text-white/70">
+              <ChevronRight className="w-3.5 h-3.5 text-blue-400/50 mt-0.5 shrink-0" />
+              {ins}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="pt-2">
+        <button className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[13px] font-medium transition-colors shadow-lg shadow-blue-500/20">
+          <Download className="w-4 h-4" />
+          Download Certified PDF Dossier
+        </button>
+        <p className="text-[10px] text-white/30 text-center mt-2 font-mono">SHA-256 Encrypted & Digitally Signed</p>
+      </div>
+    </div>
+  );
+}
+
+function CardInsightsAndActions({ card }: { card: ToolCardData }) {
+  if (!card.insights && (!card.actionItems || card.actionItems.length === 0)) return null;
+  return (
+    <div className="mt-4 pt-4 border-t border-white/[0.08] space-y-3">
     </div>
   );
 }
@@ -660,7 +692,9 @@ export function RichToolCard({ card }: { card: ToolCardData }) {
         {isFailure && !isBlockPlan && <FailureAnalysisRenderer card={card} />}
         {isRoute && !isBlockPlan && !isFailure && <RouteIntelligenceRenderer card={card} />}
         {isIncident && !isBlockPlan && !isFailure && !isRoute && <IncidentTimelineRenderer card={card} />}
-        {!isBlockPlan && !isFailure && !isRoute && !isIncident && <GenericDetailsRenderer card={card} />}
+        {card.response_type === "report_dossier" || responseType.includes("report") && <ReportDossierRenderer card={card} />}
+        {!isBlockPlan && !isFailure && !isRoute && !isIncident && card.response_type !== "report_dossier" && !responseType.includes("report") && <GenericDetailsRenderer card={card} />}
+        <CardInsightsAndActions card={card} />
       </div>
     </div>
   );

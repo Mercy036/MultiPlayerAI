@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Clock, FileText, Database, Hexagon, Settings, LayoutGrid } from "lucide-react";
+import { Activity, Clock, FileText, Database, Hexagon, Settings, LayoutGrid, Map } from "lucide-react";
 import { useChat } from "../contexts/ChatContext";
 
 export function Sidebar() {
   const pathname = usePathname();
 
   const NAV_ITEMS = [
+    { label: "Control Centre", href: "/control-centre", icon: Map },
     { label: "Dashboard", href: "/", icon: LayoutGrid },
     { label: "Active Incidents", href: "/comms", icon: Activity },
     { label: "Memory Console", href: "/memory", icon: Database },
