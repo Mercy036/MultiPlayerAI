@@ -2,114 +2,130 @@
 
 @layer base {
   :root {
-    --font-google-sans: var(--font-google-sans, 'Plus Jakarta Sans', 'Google Sans', Roboto, sans-serif);
-    --font-google-mono: var(--font-google-mono, 'Roboto Mono', monospace);
-    
-    /* Google Material 3 Dark Theme Palette */
-    --google-bg: #131314;
-    --google-surface: #1e1f20;
-    --google-surface-elevated: #28292a;
-    --google-surface-high: #333538;
-    --google-border: #3c4043;
-    --google-border-subtle: #2d2f31;
-    
-    --google-text-primary: #e3e3e3;
-    --google-text-secondary: #c4c7c5;
-    --google-text-muted: #8e918f;
-    
-    /* Google Brand Core */
-    --google-blue: #8ab4f8;
-    --google-blue-container: #1a3b68;
-    --google-blue-primary: #1a73e8;
-    
-    --google-red: #f28b82;
-    --google-red-container: #5c1d1d;
-    
-    --google-yellow: #fdd663;
-    --google-yellow-container: #4d3b00;
-    
-    --google-green: #81c995;
-    --google-green-container: #143d22;
-  }
+    --bg-main: #000000;
+    --bg-surface: #0a0a0a;
+    --bg-surface-hover: #141414;
+    --bg-surface-elevated: #111111;
 
-  * {
-    border-color: var(--google-border);
-  }
+    --border-color: rgba(255, 255, 255, 0.1);
+    --border-hover: rgba(255, 255, 255, 0.2);
+    --border-active: rgba(255, 255, 255, 0.3);
 
-  body {
-    background-color: var(--google-bg);
-    color: var(--google-text-primary);
-    font-family: var(--font-google-sans);
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    letter-spacing: -0.01em;
+    --text-primary: #ededed;
+    --text-secondary: #a1a1aa;
+    --text-tertiary: #71717a;
+
+    --accent-blue: #0070f3;
+    --accent-blue-hover: #3291ff;
+    --accent-red: #ee0000;
+    --accent-green: #10b981;
+    --accent-amber: #f5a623;
+
+    /* Legacy aliases */
+    --google-bg: #000000;
+    --google-surface: #0a0a0a;
+    --google-surface-hover: #141414;
+    --google-border: rgba(255, 255, 255, 0.1);
+    --google-text-primary: #ededed;
+    --google-text-secondary: #a1a1aa;
+    --google-text-muted: #71717a;
+    --google-blue: #0070f3;
   }
 }
 
-/* Google Material 3 Surface Utilities */
-.google-card {
-  background-color: var(--google-surface);
-  border: 1px solid var(--google-border-subtle);
-  border-radius: 16px;
-  transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
-}
-.google-card:hover {
-  border-color: var(--google-border);
-  background-color: var(--google-surface-elevated);
+body {
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  font-family: var(--font-google-sans), 'Inter', sans-serif;
+  letter-spacing: -0.01em;
 }
 
-.google-card-elevated {
-  background-color: var(--google-surface-elevated);
-  border: 1px solid var(--google-border);
-  border-radius: 20px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+/* ── Component classes ────────────────────────────────────── */
+
+.faang-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.faang-card:hover {
+  border-color: var(--border-hover);
 }
 
-.google-input {
-  background-color: var(--google-surface-elevated);
-  border: 1px solid var(--google-border);
-  border-radius: 24px;
-  color: var(--google-text-primary);
-  transition: all 0.2s ease;
+.faang-input {
+  background-color: var(--bg-main);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  border-radius: 6px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.google-input:focus {
-  border-color: var(--google-blue);
-  box-shadow: 0 0 0 2px rgba(138, 180, 248, 0.2);
+.faang-input:focus {
   outline: none;
+  border-color: var(--border-active);
+  box-shadow: 0 0 0 1px var(--border-active);
 }
 
-.google-pill {
-  border-radius: 9999px;
-  transition: all 0.15s ease;
+.faang-btn-primary {
+  background-color: var(--text-primary);
+  color: var(--bg-main);
+  font-weight: 500;
+  border-radius: 6px;
+  transition: opacity 0.15s ease;
+}
+.faang-btn-primary:hover { opacity: 0.9; }
+.faang-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.faang-btn-secondary {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  font-weight: 500;
+  border-radius: 6px;
+  transition: background-color 0.15s ease;
+}
+.faang-btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-surface-hover);
 }
 
-/* Google Gemini Gradient Text */
-.gemini-gradient-text {
-  background: linear-gradient(135deg, #8ab4f8 0%, #c58af9 50%, #f28b82 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+/* ── Legacy aliases ───────────────────────────────────────── */
+
+.glass-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.glass-card:hover { border-color: var(--border-hover); }
+.glass-card-inner { background-color: transparent; border: 0; }
+
+.input-field {
+  background-color: var(--bg-main);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  border-radius: 6px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.input-field:focus {
+  outline: none;
+  border-color: var(--border-active);
+  box-shadow: 0 0 0 1px var(--border-active);
 }
 
-.gemini-gradient-bg {
-  background: linear-gradient(135deg, #1a73e8 0%, #8430ce 50%, #ea4335 100%);
+/* ── Chat-specific ────────────────────────────────────────── */
+
+.message-row {
+  border-bottom: 1px solid var(--border-color);
+  padding: 12px 16px;
 }
 
-/* Custom Google Scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #3c4043;
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #5f6368;
+.composer-box {
+  background-color: var(--bg-surface);
+  border-top: 1px solid var(--border-color);
 }
 
-.font-mono-tabular {
-  font-family: var(--font-google-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
+/* ── Scrollbar ────────────────────────────────────────────── */
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }

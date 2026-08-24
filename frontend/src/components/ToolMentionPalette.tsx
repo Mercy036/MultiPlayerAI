@@ -22,7 +22,15 @@ import {
   GitCompare,
   FileSpreadsheet,
   Layers,
-  Paperclip
+  Paperclip,
+  Wrench,
+  Map,
+  Package,
+  Network,
+  BarChart2,
+  Truck,
+  CalendarDays,
+  CalendarRange
 } from "lucide-react";
 
 export type UnifiedPaletteItem = {
@@ -62,7 +70,15 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   AlertTriangle,
   FileCheck,
   GitCompare,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Wrench,
+  Map,
+  Package,
+  Network,
+  BarChart2,
+  Truck,
+  CalendarDays,
+  CalendarRange
 };
 
 export function ToolMentionPalette({
@@ -74,7 +90,7 @@ export function ToolMentionPalette({
   onClose,
 }: ToolMentionPaletteProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [activeTab, setActiveTab] = useState<"ALL" | "AGENTS" | "TOOLS">("ALL");
+  const [activeTab, setActiveTab] = useState<"ALL" | "AGENTS" | "MAINTENANCE" | "PLANNING" | "LOGISTICS" | "TOOLS">("ALL");
   const listRef = useRef<HTMLDivElement>(null);
 
   // Combine canonical tools and specialized failure-analysis agents
@@ -108,6 +124,9 @@ export function ToolMentionPalette({
   const filteredItems = allItems.filter((item) => {
     if (activeTab === "AGENTS" && !item.isSpecialized && item.id !== "gemini-ai") return false;
     if (activeTab === "TOOLS" && item.isSpecialized) return false;
+    if (activeTab === "MAINTENANCE" && item.category !== "maintenance") return false;
+    if (activeTab === "PLANNING" && item.category !== "planning") return false;
+    if (activeTab === "LOGISTICS" && item.category !== "logistics") return false;
 
     if (!cleanQuery) return true;
     return (
@@ -172,12 +191,12 @@ export function ToolMentionPalette({
           </div>
 
           {/* Filter Pills */}
-          <div className="flex items-center gap-1 bg-[#1e1f20] p-0.5 rounded-full border border-[#3c4043]">
-            {(["ALL", "AGENTS", "TOOLS"] as const).map((tab) => (
+          <div className="flex items-center gap-1 bg-[#1e1f20] p-0.5 rounded-full border border-[#3c4043] flex-wrap">
+            {(["ALL", "AGENTS", "MAINTENANCE", "PLANNING", "LOGISTICS", "TOOLS"] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-medium transition-all ${
+                className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-medium transition-all ${
                   activeTab === tab
                     ? "bg-[#1a73e8] text-white shadow-sm"
                     : "text-[#8e918f] hover:text-white"
