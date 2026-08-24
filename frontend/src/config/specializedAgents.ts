@@ -398,7 +398,7 @@ export const SPECIALIZED_AGENT_REGISTRY: SpecializedAgentTool[] = [
       badge: "ZONAL SYNC ACTIVE",
       badgeColor: "bg-[#4d3b00] text-[#fdd663] border-[#fdd663]/40",
       summary: "Correlated track management (TMS), signalling (SMMS), and traction (TDMS) databases for Point 11A and Section C-D.",
-      metrics: {
+      details: {
         "TMS (Track Management)": "Overdue USFD testing at KM-142.3",
         "SMMS (Signalling)": "Joint replacement on Point 11A",
         "TDMS (Traction)": "OHE contact wire wear exceeding limit"

@@ -3,6 +3,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import asyncio
 from datetime import datetime
+from dotenv import load_dotenv
+
+load_dotenv()
 
 from core.db import init_db, AsyncSessionLocal
 from core.memory_service import memory_service

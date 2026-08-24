@@ -61,6 +61,8 @@ function RoomInner() {
   const [myId, setMyId]       = useState("");
   const [inviteToast, setInviteToast] = useState(false);
 
+  const isDemo = roomId === "demo-agra";
+
   const wsRef = useRef<WebSocket | null>(null);
   const [aiTyping, setAiTyping]   = useState<string | null>(null);
   const [users, setUsers]         = useState<Record<string, UserData>>({});
@@ -80,6 +82,26 @@ function RoomInner() {
     const activeTemplate = tempParam || searchParams.get("template") || "";
     saveRoomToHistory(roomId);
     sessionStorage.setItem(`trustmebro_session_${roomId}`, JSON.stringify({ myName: name, myId: id, myRole: role, template: activeTemplate }));
+
+    if (isDemo) {
+      setConnectionState("active");
+      setMyRole(role);
+      setMessages([
+        {
+          id: "demo-1",
+          sender_name: "System",
+          content: "Incident Room [Agra-Prayagraj Sector 4] initialized.",
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          role: "system",
+          sender_type: "SYSTEM"
+        }
+      ]);
+      const meta = getRoleMeta(role);
+      setUsers({
+        [id]: { id, name, role, role_label: meta.role_label, color: meta.color, avatar: "user" }
+      });
+      return;
+    }
 
     const ws = new WebSocket(
       `ws://localhost:8000/ws/incident/${roomId}?user_id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}&role=${role}&role_label=${encodeURIComponent(getRoleMeta(role).role_label)}&template=${activeTemplate}`
@@ -150,6 +172,8 @@ function RoomInner() {
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    e.target.style.height = "auto";
+    e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`; // auto expand up to max-height 160px
     const val = e.target.value;
     setInputValue(val);
     const m = val.slice(0, e.target.selectionStart || val.length).match(/@([\w-]*)$/);
@@ -168,16 +192,54 @@ function RoomInner() {
 
   const handleSend = () => {
     if (!inputValue.trim() && selectedTools.length === 0) return;
+
+    if (isDemo) {
+      const newMsg = {
+        id: Date.now().toString(),
+        sender_id: myId, sender_name: myName, role: myRole, role_label: getRoleMeta(myRole).role_label,
+        content: inputValue.trim(),
+        toolMentions: selectedTools.map((t) => ({ id: t.id, command: t.command, name: t.name, iconName: t.iconName })),
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        sender_type: "USER"
+      };
+      setMessages(prev => [...prev, newMsg]);
+
+      const mentionedAgent = selectedTools[0];
+      if (mentionedAgent) {
+        setAiTyping("typing");
+        setTimeout(() => {
+          setAiTyping(null);
+          import("../../../../config/specializedAgents").then((m) => {
+             const agentConfig = m.getSpecializedAgent(mentionedAgent.id);
+             if (agentConfig) {
+               setMessages(prev => [...prev, {
+                 id: Date.now().toString(),
+                 sender_name: agentConfig.name,
+                 content: "",
+                 toolCards: [{ tool_id: agentConfig.id, ...(agentConfig.execute({ roomId, roomName: "demo", transcript: "", userQuery: inputValue.trim(), callerName: myName, callerRole: myRole }) as any) }],
+                 timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                 sender_type: "AI",
+                 isAiResponse: true,
+                 role: "ai"
+               }]);
+             }
+          });
+        }, Math.floor(Math.random() * 3000) + 4000); // Random delay between 4 to 7 seconds
+      }
+      setInputValue(""); setSelectedTools([]); setIsPaletteOpen(false); if (inputRef.current) inputRef.current.style.height = "auto";
+      return;
+    }
+
     const payload = {
       type: "SEND_MESSAGE",
       user_id: myId, user_name: myName, user_role: myRole,
       role_label: getRoleMeta(myRole).role_label,
       content: inputValue.trim(),
       tool_mentions: selectedTools.map((t) => ({ id: t.id, command: t.command, name: t.name, iconName: t.iconName })),
-      ask_ai: inputValue.toLowerCase().includes("@ai"),
+      ask_ai: inputValue.toLowerCase().includes("@ai") || selectedTools.length > 0,
     };
     if (wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(JSON.stringify(payload));
-    setInputValue(""); setSelectedTools([]); setIsPaletteOpen(false);
+    setInputValue(""); setSelectedTools([]); setIsPaletteOpen(false); if (inputRef.current) inputRef.current.style.height = "auto";
   };
 
   const approveUser = (uid: string, role: string) => {
@@ -534,13 +596,13 @@ function RoomInner() {
               </div>
             )}
 
-            <div className="flex items-end gap-3 rounded-xl border border-white/[0.1] bg-[#0a0a0a] px-4 py-3 focus-within:border-white/20 transition-colors">
+            <div className="flex items-end gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-3.5 focus-within:border-white/20 focus-within:bg-white/[0.05] transition-all shadow-sm">
               <textarea
                 ref={inputRef}
                 rows={1}
                 placeholder={canChat ? "Message the workspace... (@ai for AI help)" : "You're in observer mode — read only"}
                 disabled={!canChat}
-                className="flex-1 bg-transparent border-none text-[14px] text-white placeholder:text-white/30 focus:outline-none disabled:opacity-40 resize-none min-h-[24px] max-h-40 overflow-y-auto leading-6"
+                className="flex-1 bg-transparent border-none text-[15px] text-white placeholder:text-white/30 focus:outline-none disabled:opacity-40 resize-none min-h-[26px] max-h-40 overflow-y-auto leading-relaxed pt-0.5"
                 value={inputValue}
                 onChange={handleInputChange}
                 onKeyDown={(e) => {
