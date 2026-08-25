@@ -10,6 +10,17 @@
       "control_agent",
       "maintenance_agent",
       "decision_agent"
+    ],
+    "engineering_planner": ["tms_agent"],
+    "s_t_planner": ["smms_agent"],
+    "traction_planner": ["tdms_agent"],
+    "control_officer": ["coa_agent"],
+    "master_block_planner": [
+      "tms_agent",
+      "smms_agent",
+      "tdms_agent",
+      "coa_agent",
+      "planning_agent"
     ]
   },
   "agents": {
@@ -40,6 +51,47 @@
       "tools": [
         "get_coa_status",
         "query_cmm_registry"
+      ]
+    },
+    "tms_agent": {
+      "prompt_key": "tms_agent",
+      "tools": [
+        "get_track_defects",
+        "get_overdue_track_maintenance",
+        "get_track_layout"
+      ]
+    },
+    "smms_agent": {
+      "prompt_key": "smms_agent",
+      "tools": [
+        "get_signal_failures",
+        "get_cable_testing_schedule",
+        "get_interlocking_plans"
+      ]
+    },
+    "tdms_agent": {
+      "prompt_key": "tdms_agent",
+      "tools": [
+        "get_ohe_defects",
+        "get_power_block_requirements",
+        "get_substation_maintenance_logs"
+      ]
+    },
+    "coa_agent": {
+      "prompt_key": "coa_agent",
+      "tools": [
+        "get_corridor_availability",
+        "get_goods_forecast",
+        "get_working_timetable"
+      ]
+    },
+    "planning_agent": {
+      "prompt_key": "planning_agent",
+      "tools": [
+        "get_corridor_availability",
+        "prioritize_maintenance_tasks",
+        "optimize_block_schedule",
+        "generate_plan"
       ]
     }
   }

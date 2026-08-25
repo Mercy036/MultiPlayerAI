@@ -1,0 +1,9 @@
+train_no,train_type,corridor,departure_time,arrival_time,days_of_run
+12001,Express,Alpha-Beta,06:00,08:30,Daily
+12002,Express,Alpha-Beta,09:00,11:30,Daily
+54001,Passenger,Alpha-Beta,07:30,10:45,Daily
+54002,Passenger,Alpha-Beta,12:00,15:15,Daily
+12345,Superfast,Beta-Gamma,14:00,18:00,"Mon,Wed,Fri"
+80001,Freight,Alpha-Beta,23:00,03:00,Daily
+80002,Freight,Alpha-Beta,02:00,06:00,Daily
+80003,Freight,Gamma-Delta,01:00,05:00,"Tue,Thu,Sat"
