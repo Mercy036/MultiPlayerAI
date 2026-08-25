@@ -127,6 +127,70 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str):
                         "participants": list(room["participants"].values())
                     })
 
+            elif event_type == "APPROVE_USER":
+                room = ROOM_STORE.get(room_id)
+                target_user_id = data.get("target_user_id")
+                role = data.get("role", "viewer")
+                role_label = data.get("role_label", "Viewer")
+
+                if room and target_user_id in room.get("waiting_room", {}):
+                    waiting_user = room["waiting_room"].pop(target_user_id)
+                    new_participant = {
+                        "user_id": target_user_id,
+                        "name": waiting_user["name"],
+                        "role": role,
+                        "role_label": role_label,
+                        "online": True,
+                        "connected_at": datetime.now().strftime("%H:%M:%S")
+                    }
+                    room["participants"][target_user_id] = new_participant
+
+                    for ws in ws_manager.active_rooms.get(room_id, []):
+                        uinfo = ws_manager.socket_user_map.get(ws)
+                        if uinfo and uinfo.get("user_id") == target_user_id:
+                            try:
+                                await ws.send_json({
+                                    "type": "ACCESS_GRANTED",
+                                    "role": role,
+                                    "incident": room,
+                                    "participants": list(room["participants"].values())
+                                })
+                            except Exception:
+                                pass
+                    
+                    await ws_manager.broadcast(room_id, {
+                        "type": "PARTICIPANT_JOINED",
+                        "participant": new_participant,
+                        "participants": list(room["participants"].values()),
+                        "timestamp": datetime.now().strftime("%H:%M:%S")
+                    })
+                    await ws_manager.broadcast(room_id, {
+                        "type": "WAITING_USERS_UPDATE",
+                        "waiting_users": list(room["waiting_room"].values())
+                    })
+
+            elif event_type == "DENY_USER":
+                room = ROOM_STORE.get(room_id)
+                target_user_id = data.get("target_user_id")
+                
+                if room and target_user_id in room.get("waiting_room", {}):
+                    room["waiting_room"].pop(target_user_id)
+                    
+                    for ws in ws_manager.active_rooms.get(room_id, []):
+                        uinfo = ws_manager.socket_user_map.get(ws)
+                        if uinfo and uinfo.get("user_id") == target_user_id:
+                            try:
+                                await ws.send_json({
+                                    "type": "ACCESS_DENIED"
+                                })
+                            except Exception:
+                                pass
+
+                    await ws_manager.broadcast(room_id, {
+                        "type": "WAITING_USERS_UPDATE",
+                        "waiting_users": list(room["waiting_room"].values())
+                    })
+
     except WebSocketDisconnect:
         ws_manager.disconnect(websocket, room_id)
     except Exception as e:
